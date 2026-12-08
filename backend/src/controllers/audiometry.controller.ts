@@ -5,6 +5,7 @@ import {
   formatQuestionnaireSummary,
   sanitizeQuestionnaire,
 } from '../utils/audiometryQuestionnaire';
+import { evaluateAudiometry } from '../services/audiometryEngine.service';
 
 export const AUDIOMETRY_FREQUENCIES = [250, 500, 750, 1000, 1500, 2000, 3000, 4000, 6000, 8000] as const;
 
@@ -275,6 +276,7 @@ export const createAudiometry = async (req: Request, res: Response): Promise<voi
     const sanitizedQuestionnaire = sanitizeQuestionnaire(questionnaire);
     const cleanRight = sanitizeThresholds(thresholdsRight);
     const cleanLeft = sanitizeThresholds(thresholdsLeft);
+    const autoEval = evaluateAudiometry(cleanRight, cleanLeft);
 
     const study = await prisma.audiometryStudy.create({
       data: {
@@ -294,11 +296,36 @@ export const createAudiometry = async (req: Request, res: Response): Promise<voi
         questionnaire: sanitizedQuestionnaire as unknown as Prisma.InputJsonValue,
         thresholdsRight: cleanRight as unknown as Prisma.InputJsonValue,
         thresholdsLeft: cleanLeft as unknown as Prisma.InputJsonValue,
-        descriptionRight: typeof descriptionRight === 'string' ? descriptionRight.trim() || null : null,
-        descriptionLeft: typeof descriptionLeft === 'string' ? descriptionLeft.trim() || null : null,
-        diagnosisRight: typeof diagnosisRight === 'string' ? diagnosisRight.trim() || null : null,
-        diagnosisLeft: typeof diagnosisLeft === 'string' ? diagnosisLeft.trim() || null : null,
-        recommendations: typeof recommendations === 'string' ? recommendations.trim() || null : null,
+        descriptionRight:
+          typeof descriptionRight === 'string' && descriptionRight.trim()
+            ? descriptionRight.trim()
+            : autoEval.right.measuredCount > 0
+              ? autoEval.right.description
+              : null,
+        descriptionLeft:
+          typeof descriptionLeft === 'string' && descriptionLeft.trim()
+            ? descriptionLeft.trim()
+            : autoEval.left.measuredCount > 0
+              ? autoEval.left.description
+              : null,
+        diagnosisRight:
+          typeof diagnosisRight === 'string' && diagnosisRight.trim()
+            ? diagnosisRight.trim()
+            : autoEval.right.measuredCount > 0
+              ? autoEval.right.diagnosis
+              : null,
+        diagnosisLeft:
+          typeof diagnosisLeft === 'string' && diagnosisLeft.trim()
+            ? diagnosisLeft.trim()
+            : autoEval.left.measuredCount > 0
+              ? autoEval.left.diagnosis
+              : null,
+        recommendations:
+          typeof recommendations === 'string' && recommendations.trim()
+            ? recommendations.trim()
+            : autoEval.right.measuredCount > 0 || autoEval.left.measuredCount > 0
+              ? autoEval.recommendations
+              : null,
       },
       include: studyInclude,
     });
@@ -437,6 +464,19 @@ export const updateAudiometry = async (req: Request, res: Response): Promise<voi
     const message = error instanceof Error ? error.message : 'Error al actualizar estudio audiométrico';
     console.error('Error updating audiometry:', message);
     res.status(500).json({ message: 'Error al actualizar estudio audiométrico' });
+  }
+};
+
+export const evaluateAudiometryThresholds = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const cleanRight = sanitizeThresholds(req.body?.thresholdsRight);
+    const cleanLeft = sanitizeThresholds(req.body?.thresholdsLeft);
+    const evaluation = evaluateAudiometry(cleanRight, cleanLeft);
+    res.status(200).json(evaluation);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Error al evaluar umbrales audiométricos';
+    console.error('Error evaluating audiometry thresholds:', message);
+    res.status(500).json({ message: 'Error al evaluar umbrales audiométricos' });
   }
 };
 

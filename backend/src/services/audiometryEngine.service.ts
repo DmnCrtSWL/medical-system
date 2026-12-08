@@ -1,0 +1,184 @@
+import { AUDIOMETRY_FREQUENCIES, type EarThresholds } from '../controllers/audiometry.controller';
+
+export type EarSide = 'right' | 'left';
+
+export type HearingSeverity = 0 | 1 | 2 | 3 | 4 | 5;
+
+export interface EarEvaluation {
+  side: EarSide;
+  measuredCount: number;
+  outOfRangeFrequencies: number[];
+  noResponseFrequencies: { freq: number; db: number }[];
+  maxDb: number | null;
+  severity: HearingSeverity;
+  diagnosis: string;
+  description: string;
+}
+
+export interface AudiometryEvaluation {
+  right: EarEvaluation;
+  left: EarEvaluation;
+  maxSeverity: HearingSeverity;
+  recommendations: string;
+}
+
+const NORMAL_MAX_DB = 20;
+
+const joinSpanishList = (items: string[]): string => {
+  if (items.length === 0) return '';
+  if (items.length === 1) return items[0];
+  return `${items.slice(0, -1).join(', ')} y ${items[items.length - 1]}`;
+};
+
+export const evaluateEar = (side: EarSide, thresholds: EarThresholds | undefined | null): EarEvaluation => {
+  const earLabel = side === 'right' ? 'oído derecho' : 'oído izquierdo';
+  const lateralityAdj = side === 'right' ? 'derecha' : 'izquierda';
+
+  const outOfRangeResponsive: number[] = [];
+  const noResponseFrequencies: { freq: number; db: number }[] = [];
+  let measuredCount = 0;
+  let maxDb: number | null = null;
+
+  for (const freq of AUDIOMETRY_FREQUENCIES) {
+    const entry = thresholds?.[String(freq)];
+    if (!entry || entry.db === null || entry.db === undefined || !Number.isFinite(entry.db)) {
+      continue;
+    }
+
+    measuredCount++;
+    const db = Math.round(entry.db);
+    if (maxDb === null || db > maxDb) {
+      maxDb = db;
+    }
+
+    if (entry.noResponse) {
+      noResponseFrequencies.push({ freq, db });
+    } else if (db > NORMAL_MAX_DB) {
+      outOfRangeResponsive.push(freq);
+    }
+  }
+
+  const allOutOfRange = [
+    ...outOfRangeResponsive,
+    ...noResponseFrequencies.map((n) => n.freq),
+  ].sort((a, b) => a - b);
+
+  if (measuredCount === 0) {
+    return {
+      side,
+      measuredCount: 0,
+      outOfRangeFrequencies: [],
+      noResponseFrequencies: [],
+      maxDb: null,
+      severity: 0,
+      diagnosis: 'Sin mediciones capturadas',
+      description: `Sin umbrales capturados para ${earLabel}.`,
+    };
+  }
+
+  // Regla NOM-011 / BIAP corregida: < 3 frecuencias > 20 dB permanece en Normoacusia
+  if (allOutOfRange.length < 3) {
+    let description =
+      'Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad en parámetros dentro de la normalidad.';
+    if (allOutOfRange.length > 0) {
+      const freqText = joinSpanishList(allOutOfRange.map(String));
+      description = `Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad en parámetros dentro de la normalidad, con tendencia a hipoacusia leve neurosensorial en ${freqText} Hz.`;
+    }
+    return {
+      side,
+      measuredCount,
+      outOfRangeFrequencies: allOutOfRange,
+      noResponseFrequencies,
+      maxDb,
+      severity: 0,
+      diagnosis: 'Normoacusia',
+      description,
+    };
+  }
+
+  // >= 3 frecuencias fuera de rango (> 20 dB o sin respuesta): clasifica por severidad máxima
+  const peak = maxDb ?? 25;
+  let severity: HearingSeverity = 1;
+  let gradeLabel = 'leve';
+  let diagnosis = `Hipoacusia leve neurosensorial ${lateralityAdj}`;
+
+  if (peak <= 40) {
+    severity = 1;
+    gradeLabel = 'leve';
+    diagnosis = `Hipoacusia leve neurosensorial ${lateralityAdj}`;
+  } else if (peak <= 60) {
+    severity = 2;
+    gradeLabel = 'moderada';
+    diagnosis = `Hipoacusia moderada neurosensorial ${lateralityAdj}`;
+  } else if (peak <= 70) {
+    severity = 3;
+    gradeLabel = 'moderadamente grave';
+    diagnosis = `Hipoacusia moderadamente grave neurosensorial ${lateralityAdj}`;
+  } else if (peak <= 80) {
+    severity = 4;
+    gradeLabel = 'severa';
+    diagnosis = `Hipoacusia severa neurosensorial ${lateralityAdj}`;
+  } else {
+    severity = 5;
+    gradeLabel = 'profunda';
+    diagnosis = `Hipoacusia profunda neurosensorial ${lateralityAdj}`;
+  }
+
+  const parts: string[] = [];
+  if (outOfRangeResponsive.length > 0) {
+    parts.push(`en ${joinSpanishList(outOfRangeResponsive.map(String))} Hz`);
+  }
+  if (noResponseFrequencies.length > 0) {
+    const srText = noResponseFrequencies
+      .map((item) => `${item.freq} Hz hasta ${item.db} dB`)
+      .join(', ');
+    parts.push(`sin respuesta en ${srText}`);
+  }
+
+  const detail = parts.length > 0 ? ` (${parts.join(' y ')})` : '';
+  const description = `Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad inferiores a la normalidad que evidencian pérdida auditiva ${gradeLabel} de ${earLabel}${detail}.`;
+
+  return {
+    side,
+    measuredCount,
+    outOfRangeFrequencies: allOutOfRange,
+    noResponseFrequencies,
+    maxDb,
+    severity,
+    diagnosis,
+    description,
+  };
+};
+
+export const getRecommendationsForSeverity = (severity: HearingSeverity): string => {
+  switch (severity) {
+    case 0:
+      return 'Usar protección auditiva cuando los niveles de ruido en el ambiente laboral sean mayores a 85 dB. Evaluación audiométrica anual.';
+    case 1:
+      return 'Se recomienda seguimiento semestral y uso de EPP estricto y adecuado para zonas mayores a 85 dB.';
+    case 2:
+      return 'Se recomienda seguimiento trimestral, así como uso de EPP adecuado y evitar zonas de ruido mayores a 85 dB.';
+    case 3:
+    case 4:
+    case 5:
+    default:
+      return 'Se recomienda seguimiento trimestral, reubicación de personal, prohibir zonas de alto ruido y valoración por otorrinolaringología y audiología.';
+  }
+};
+
+export const evaluateAudiometry = (
+  thresholdsRight: EarThresholds | undefined | null,
+  thresholdsLeft: EarThresholds | undefined | null
+): AudiometryEvaluation => {
+  const right = evaluateEar('right', thresholdsRight);
+  const left = evaluateEar('left', thresholdsLeft);
+  const maxSeverity = Math.max(right.severity, left.severity) as HearingSeverity;
+  const recommendations = getRecommendationsForSeverity(maxSeverity);
+
+  return {
+    right,
+    left,
+    maxSeverity,
+    recommendations,
+  };
+};

@@ -27,6 +27,26 @@ const doctorInclude = {
 
 type DoctorWithRelations = Prisma.DoctorGetPayload<{ include: typeof doctorInclude }>;
 type CompanyPayload = NonNullable<DoctorWithRelations['company']>;
+type DoctorUploadedFiles = {
+  licenseFile?: Express.Multer.File[];
+  signatureFile?: Express.Multer.File[];
+  stampFile?: Express.Multer.File[];
+};
+
+const getUploadedFiles = (req: Request): DoctorUploadedFiles => {
+  if (req.files && !Array.isArray(req.files)) {
+    return req.files as DoctorUploadedFiles;
+  }
+  return {};
+};
+
+const safeUnlinkUpload = (fileUrl: string | null | undefined, allowedPrefix: string, subDir: string) => {
+  if (!fileUrl || !fileUrl.startsWith(allowedPrefix)) return;
+  const oldPath = path.join(__dirname, '../../uploads', subDir, path.basename(fileUrl));
+  if (fs.existsSync(oldPath)) {
+    fs.unlinkSync(oldPath);
+  }
+};
 
 const formatDoctor = (doctor: DoctorWithRelations) => {
   const companiesMap = new Map<string, CompanyPayload>();
@@ -83,7 +103,7 @@ export const getDoctorById = async (req: Request, res: Response): Promise<void> 
 
 export const createDoctor = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { name, email, specialty, licenseId, university, phone } = req.body;
+    const { name, email, specialty, licenseId, ssaRegistry, university, phone } = req.body;
 
     if (!name || typeof name !== 'string' || name.trim() === '') {
       res.status(400).json({ message: 'El nombre completo del médico es obligatorio' });
@@ -111,7 +131,6 @@ export const createDoctor = async (req: Request, res: Response): Promise<void> =
     if (existingUser) {
       userId = existingUser.id;
     } else {
-      // Generar contraseña aleatoria temporal; el médico configurará la suya vía correo
       const randomPassword = crypto.randomBytes(24).toString('hex');
       const hashedPassword = await hashPassword(randomPassword);
 
@@ -126,28 +145,46 @@ export const createDoctor = async (req: Request, res: Response): Promise<void> =
       userId = newUser.id;
     }
 
-    // Determinar la URL o ruta del testigo de cédula
+    const files = getUploadedFiles(req);
+    const uploadedLicense = files.licenseFile?.[0] || req.file;
+    const uploadedSignature = files.signatureFile?.[0];
+    const uploadedStamp = files.stampFile?.[0];
+
     let licenseFileUrl: string | null = null;
-    if (req.file) {
-      licenseFileUrl = `/uploads/licenses/${req.file.filename}`;
+    if (uploadedLicense) {
+      licenseFileUrl = `/uploads/licenses/${uploadedLicense.filename}`;
     } else if (req.body.licenseFileUrl || req.body.licenseUrl) {
       licenseFileUrl = String(req.body.licenseFileUrl || req.body.licenseUrl).trim();
     }
+
+    const signatureUrl = uploadedSignature
+      ? `/uploads/signatures/${uploadedSignature.filename}`
+      : req.body.signatureUrl
+        ? String(req.body.signatureUrl).trim()
+        : null;
+
+    const stampUrl = uploadedStamp
+      ? `/uploads/stamps/${uploadedStamp.filename}`
+      : req.body.stampUrl
+        ? String(req.body.stampUrl).trim()
+        : null;
 
     const doctor = await prisma.doctor.create({
       data: {
         userId,
         specialty: specialty && typeof specialty === 'string' ? specialty.trim() : 'Medicina General',
         licenseId: licenseId ? String(licenseId).trim() : null,
+        ssaRegistry: ssaRegistry ? String(ssaRegistry).trim() : null,
         university: university ? String(university).trim() : null,
         licenseFileUrl,
+        signatureUrl,
+        stampUrl,
         phone: phone ? String(phone).trim() : null,
         companyId: null, // Asignado exclusivamente mediante contratos B2B
       },
       include: doctorInclude,
     });
 
-    // Disparar flujo de correo de activación de cuenta con token expirable (24 horas)
     try {
       const activationToken = generateSetPasswordToken(userId, cleanEmail);
       await sendSetPasswordEmail({
@@ -174,7 +211,7 @@ export const createDoctor = async (req: Request, res: Response): Promise<void> =
 export const updateDoctor = async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const { name, email, specialty, licenseId, university, phone } = req.body;
+    const { name, email, specialty, licenseId, ssaRegistry, university, phone } = req.body;
 
     const existingDoctor = await prisma.doctor.findUnique({
       where: { id },
@@ -206,27 +243,43 @@ export const updateDoctor = async (req: Request, res: Response): Promise<void> =
       });
     }
 
+    const files = getUploadedFiles(req);
+    const uploadedLicense = files.licenseFile?.[0] || req.file;
+    const uploadedSignature = files.signatureFile?.[0];
+    const uploadedStamp = files.stampFile?.[0];
+
     let updatedLicenseFileUrl = existingDoctor.licenseFileUrl;
-    if (req.file) {
-      // Si subió un nuevo archivo y ya tenía uno previo, limpiar el anterior
-      if (existingDoctor.licenseFileUrl && existingDoctor.licenseFileUrl.startsWith('/uploads/licenses/')) {
-        const oldPath = path.join(__dirname, '../../uploads/licenses', path.basename(existingDoctor.licenseFileUrl));
-        if (fs.existsSync(oldPath)) {
-          fs.unlinkSync(oldPath);
-        }
-      }
-      updatedLicenseFileUrl = `/uploads/licenses/${req.file.filename}`;
+    if (uploadedLicense) {
+      safeUnlinkUpload(existingDoctor.licenseFileUrl, '/uploads/licenses/', 'licenses');
+      updatedLicenseFileUrl = `/uploads/licenses/${uploadedLicense.filename}`;
     } else if (req.body.removeLicenseFile === 'true' || req.body.removeLicenseFile === true) {
-      if (existingDoctor.licenseFileUrl && existingDoctor.licenseFileUrl.startsWith('/uploads/licenses/')) {
-        const oldPath = path.join(__dirname, '../../uploads/licenses', path.basename(existingDoctor.licenseFileUrl));
-        if (fs.existsSync(oldPath)) {
-          fs.unlinkSync(oldPath);
-        }
-      }
+      safeUnlinkUpload(existingDoctor.licenseFileUrl, '/uploads/licenses/', 'licenses');
       updatedLicenseFileUrl = null;
     } else if (req.body.licenseFileUrl !== undefined || req.body.licenseUrl !== undefined) {
       const providedUrl = req.body.licenseFileUrl || req.body.licenseUrl;
       updatedLicenseFileUrl = providedUrl ? String(providedUrl).trim() : null;
+    }
+
+    let updatedSignatureUrl = existingDoctor.signatureUrl;
+    if (uploadedSignature) {
+      safeUnlinkUpload(existingDoctor.signatureUrl, '/uploads/signatures/', 'signatures');
+      updatedSignatureUrl = `/uploads/signatures/${uploadedSignature.filename}`;
+    } else if (req.body.removeSignatureFile === 'true' || req.body.removeSignatureFile === true) {
+      safeUnlinkUpload(existingDoctor.signatureUrl, '/uploads/signatures/', 'signatures');
+      updatedSignatureUrl = null;
+    } else if (req.body.signatureUrl !== undefined) {
+      updatedSignatureUrl = req.body.signatureUrl ? String(req.body.signatureUrl).trim() : null;
+    }
+
+    let updatedStampUrl = existingDoctor.stampUrl;
+    if (uploadedStamp) {
+      safeUnlinkUpload(existingDoctor.stampUrl, '/uploads/stamps/', 'stamps');
+      updatedStampUrl = `/uploads/stamps/${uploadedStamp.filename}`;
+    } else if (req.body.removeStampFile === 'true' || req.body.removeStampFile === true) {
+      safeUnlinkUpload(existingDoctor.stampUrl, '/uploads/stamps/', 'stamps');
+      updatedStampUrl = null;
+    } else if (req.body.stampUrl !== undefined) {
+      updatedStampUrl = req.body.stampUrl ? String(req.body.stampUrl).trim() : null;
     }
 
     const updatedDoctor = await prisma.doctor.update({
@@ -234,10 +287,12 @@ export const updateDoctor = async (req: Request, res: Response): Promise<void> =
       data: {
         specialty: specialty !== undefined ? specialty.trim() : existingDoctor.specialty,
         licenseId: licenseId !== undefined ? (licenseId ? String(licenseId).trim() : null) : existingDoctor.licenseId,
+        ssaRegistry: ssaRegistry !== undefined ? (ssaRegistry ? String(ssaRegistry).trim() : null) : existingDoctor.ssaRegistry,
         university: university !== undefined ? (university ? String(university).trim() : null) : existingDoctor.university,
         licenseFileUrl: updatedLicenseFileUrl,
+        signatureUrl: updatedSignatureUrl,
+        stampUrl: updatedStampUrl,
         phone: phone !== undefined ? (phone ? String(phone).trim() : null) : existingDoctor.phone,
-        // companyId se preserva intacto: se gestiona exclusivamente desde contratos B2B
       },
       include: doctorInclude,
     });
@@ -262,6 +317,10 @@ export const deleteDoctor = async (req: Request, res: Response): Promise<void> =
       res.status(404).json({ message: 'Doctor not found' });
       return;
     }
+
+    safeUnlinkUpload(existingDoctor.licenseFileUrl, '/uploads/licenses/', 'licenses');
+    safeUnlinkUpload(existingDoctor.signatureUrl, '/uploads/signatures/', 'signatures');
+    safeUnlinkUpload(existingDoctor.stampUrl, '/uploads/stamps/', 'stamps');
 
     await prisma.doctor.delete({
       where: { id },

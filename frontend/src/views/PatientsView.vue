@@ -1,12 +1,29 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { Users, Search, Plus, Building2, UserCheck, ArrowLeft, Phone, Mail, FileText, ChevronRight, Filter } from 'lucide-vue-next';
+import {
+  Users,
+  Search,
+  Plus,
+  Building2,
+  UserCheck,
+  ArrowLeft,
+  Phone,
+  Mail,
+  FileText,
+  ChevronRight,
+  Filter,
+  FileSpreadsheet,
+  Briefcase,
+  CheckCircle2,
+} from 'lucide-vue-next';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/card';
 import Button from '../components/ui/Button.vue';
 import Input from '../components/ui/Input.vue';
+import PatientImportModal from '../components/patients/PatientImportModal.vue';
 import { useCompanyStore } from '../stores/companies';
 import api from '../services/api';
+import axios from 'axios';
 
 export interface Patient {
   id: string;
@@ -14,8 +31,11 @@ export interface Patient {
   lastName: string;
   email?: string | null;
   phone?: string | null;
+  gender?: string | null;
   dateOfBirth?: string | null;
   employeeNumber?: string | null;
+  workArea?: string | null;
+  jobTitle?: string | null;
   companyId: string;
   company?: {
     id: string;
@@ -29,66 +49,40 @@ const companyStore = useCompanyStore();
 
 const patients = ref<Patient[]>([]);
 const isLoading = ref(false);
+const loadError = ref('');
+const successBanner = ref('');
 const searchQuery = ref('');
 const selectedCompanyId = ref<string>('ALL');
 
 // Modal de Creación
 const showModal = ref(false);
+const showImportModal = ref(false);
 const isSubmitting = ref(false);
 const formError = ref('');
 const formFirstName = ref('');
 const formLastName = ref('');
 const formEmployeeNumber = ref('');
+const formGender = ref('');
+const formDateOfBirth = ref('');
+const formWorkArea = ref('');
+const formJobTitle = ref('');
 const formEmail = ref('');
 const formPhone = ref('');
 const formCompanyId = ref('');
 
 const loadPatients = async () => {
   isLoading.value = true;
+  loadError.value = '';
   try {
     const res = await api.get('/patients');
     if (res.data && Array.isArray(res.data)) {
       patients.value = res.data;
     }
-  } catch {
-    // Datos sincronizados con el seed del sistema si el endpoint no responde
-    if (patients.value.length === 0) {
-      patients.value = [
-        {
-          id: 'p-1',
-          firstName: 'Fernanda',
-          lastName: 'Valenzuela Ríos',
-          email: 'fernanda.valenzuela@mcdonalds.com',
-          phone: '5551122334',
-          employeeNumber: 'EMP-9932',
-          companyId: '01e4bb9c-90dc-410f-9980-f3ddd2e14c58',
-          company: { id: '01e4bb9c-90dc-410f-9980-f3ddd2e14c58', name: 'McDonalds' },
-          createdAt: new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString(),
-        },
-        {
-          id: 'p-2',
-          firstName: 'Roberto',
-          lastName: 'Gómez Morales',
-          email: 'roberto.gomez@mcdonalds.com',
-          phone: '5552233445',
-          employeeNumber: 'EMP-8821',
-          companyId: '01e4bb9c-90dc-410f-9980-f3ddd2e14c58',
-          company: { id: '01e4bb9c-90dc-410f-9980-f3ddd2e14c58', name: 'McDonalds' },
-          createdAt: new Date(Date.now() - 20 * 24 * 3600 * 1000).toISOString(),
-        },
-        {
-          id: 'p-3',
-          firstName: 'Carlos',
-          lastName: 'Salcido Luna',
-          email: 'carlos.salcido@carlsjr.com',
-          phone: '5553344556',
-          employeeNumber: 'EMP-7714',
-          companyId: '5b82e098-8f7f-4efe-a205-13e0f2f99b8a',
-          company: { id: '5b82e098-8f7f-4efe-a205-13e0f2f99b8a', name: 'CarlsJR' },
-          createdAt: new Date(Date.now() - 10 * 24 * 3600 * 1000).toISOString(),
-        },
-      ];
-    }
+  } catch (err) {
+    loadError.value =
+      axios.isAxiosError(err) && err.response?.data?.message
+        ? String(err.response.data.message)
+        : 'No se pudo cargar el padrón de pacientes.';
   } finally {
     isLoading.value = false;
   }
@@ -101,22 +95,27 @@ onMounted(async () => {
   }
 });
 
-// Métricas de Pacientes
 const totalPatients = computed(() => patients.value.length);
 const totalCompanies = computed(() => companyStore.companies.length);
 const uniqueCompaniesWithPatients = computed(() => {
   const set = new Set(patients.value.map((p) => p.companyId));
   return set.size;
 });
+const uniqueWorkAreas = computed(() => {
+  const set = new Set(patients.value.map((p) => p.workArea).filter(Boolean));
+  return set.size;
+});
 
-// Filtrado de Pacientes
 const filteredPatients = computed(() => {
   return patients.value.filter((p) => {
     const fullName = `${p.firstName} ${p.lastName}`.toLowerCase();
-    const query = searchQuery.value.toLowerCase();
+    const query = searchQuery.value.toLowerCase().trim();
     const matchesSearch =
+      !query ||
       fullName.includes(query) ||
       (p.employeeNumber && p.employeeNumber.toLowerCase().includes(query)) ||
+      (p.workArea && p.workArea.toLowerCase().includes(query)) ||
+      (p.jobTitle && p.jobTitle.toLowerCase().includes(query)) ||
       (p.email && p.email.toLowerCase().includes(query));
 
     const matchesCompany =
@@ -126,13 +125,33 @@ const filteredPatients = computed(() => {
   });
 });
 
+const computeAge = (dob?: string | null): string => {
+  if (!dob) return '—';
+  const birth = new Date(dob);
+  if (Number.isNaN(birth.getTime())) return '—';
+  const today = new Date();
+  let age = today.getUTCFullYear() - birth.getUTCFullYear();
+  const m = today.getUTCMonth() - birth.getUTCMonth();
+  if (m < 0 || (m === 0 && today.getUTCDate() < birth.getUTCDate())) {
+    age--;
+  }
+  return age >= 0 ? `${age} años` : '—';
+};
+
 const openCreateModal = () => {
   formFirstName.value = '';
   formLastName.value = '';
   formEmployeeNumber.value = '';
+  formGender.value = '';
+  formDateOfBirth.value = '';
+  formWorkArea.value = '';
+  formJobTitle.value = '';
   formEmail.value = '';
   formPhone.value = '';
-  formCompanyId.value = companyStore.companies[0]?.id || '';
+  formCompanyId.value =
+    selectedCompanyId.value !== 'ALL'
+      ? selectedCompanyId.value
+      : companyStore.companies[0]?.id || '';
   formError.value = '';
   showModal.value = true;
 };
@@ -146,13 +165,15 @@ const handleSavePatient = async () => {
   isSubmitting.value = true;
   formError.value = '';
 
-  const selectedComp = companyStore.companies.find((c) => c.id === formCompanyId.value);
-
   try {
     const res = await api.post('/patients', {
       firstName: formFirstName.value.trim(),
       lastName: formLastName.value.trim(),
       employeeNumber: formEmployeeNumber.value.trim() || undefined,
+      gender: formGender.value || undefined,
+      dateOfBirth: formDateOfBirth.value || undefined,
+      workArea: formWorkArea.value.trim() || undefined,
+      jobTitle: formJobTitle.value.trim() || undefined,
       email: formEmail.value.trim() || undefined,
       phone: formPhone.value.trim() || undefined,
       companyId: formCompanyId.value,
@@ -161,23 +182,22 @@ const handleSavePatient = async () => {
       patients.value.unshift(res.data);
     }
     showModal.value = false;
-  } catch {
-    // Si la API backend no cuenta con POST /patients, registrar localmente
-    patients.value.unshift({
-      id: `p-${Date.now()}`,
-      firstName: formFirstName.value.trim(),
-      lastName: formLastName.value.trim(),
-      employeeNumber: formEmployeeNumber.value.trim() || `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
-      email: formEmail.value.trim() || null,
-      phone: formPhone.value.trim() || null,
-      companyId: formCompanyId.value,
-      company: selectedComp ? { id: selectedComp.id, name: selectedComp.name } : undefined,
-      createdAt: new Date().toISOString(),
-    });
-    showModal.value = false;
+    successBanner.value = 'Paciente registrado exitosamente.';
+    setTimeout(() => (successBanner.value = ''), 5000);
+  } catch (err) {
+    formError.value =
+      axios.isAxiosError(err) && err.response?.data?.message
+        ? String(err.response.data.message)
+        : 'Error al registrar el paciente.';
   } finally {
     isSubmitting.value = false;
   }
+};
+
+const handleImported = async (result: { message: string }) => {
+  successBanner.value = result.message;
+  await loadPatients();
+  setTimeout(() => (successBanner.value = ''), 7000);
 };
 
 const goToProfile = (patientId: string) => {
@@ -190,7 +210,7 @@ const goToProfile = (patientId: string) => {
     <!-- Header de Sección -->
     <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-border">
       <div class="flex items-center gap-3">
-        <Button variant="ghost" size="sm" class="rounded-xl p-2 text-slate-400 hover:text-foreground" @click="router.push('/')">
+        <Button variant="ghost" size="sm" class="rounded-xl p-2 text-slate-400 hover:text-foreground cursor-pointer" @click="router.push('/')">
           <ArrowLeft class="w-5 h-5" />
         </Button>
         <div class="w-12 h-12 rounded-2xl bg-mint-500/10 border border-mint-500/20 flex items-center justify-center text-mint-600 shadow-sm">
@@ -199,15 +219,35 @@ const goToProfile = (patientId: string) => {
         <div>
           <h2 class="text-3xl font-extrabold tracking-tight text-foreground">Directorio de Pacientes</h2>
           <p class="text-sm font-medium text-muted-foreground mt-0.5">
-            Gestión clínica y expediente de colaboradores de empresas B2B
+            Padrón laboral y expediente de colaboradores de empresas B2B
           </p>
         </div>
       </div>
 
-      <Button class="bg-mint-500 hover:bg-mint-600 text-white rounded-xl flex items-center gap-2 shadow-sm font-bold" @click="openCreateModal">
-        <Plus class="w-4 h-4" /> Nuevo Paciente
-      </Button>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <Button
+          variant="outline"
+          class="rounded-xl flex items-center gap-2 font-bold border-mint-500/40 text-mint-700 dark:text-mint-300 hover:bg-mint-500/10 cursor-pointer"
+          @click="showImportModal = true"
+        >
+          <FileSpreadsheet class="w-4 h-4" /> Importar Excel / CSV
+        </Button>
+        <Button class="bg-mint-500 hover:bg-mint-600 text-white rounded-xl flex items-center gap-2 shadow-sm font-bold cursor-pointer" @click="openCreateModal">
+          <Plus class="w-4 h-4" /> Nuevo Paciente
+        </Button>
+      </div>
     </header>
+
+    <div
+      v-if="successBanner"
+      class="p-4 bg-mint-500/10 border border-mint-500/30 text-mint-700 dark:text-mint-300 rounded-2xl flex items-center justify-between text-sm font-semibold"
+    >
+      <span class="flex items-center gap-2">
+        <CheckCircle2 class="w-5 h-5 text-mint-600" />
+        {{ successBanner }}
+      </span>
+      <button class="text-xs hover:underline cursor-pointer" @click="successBanner = ''">Descartar</button>
+    </div>
 
     <!-- Métricas Rápidas -->
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -238,11 +278,11 @@ const goToProfile = (patientId: string) => {
       <Card class="border-border rounded-2xl shadow-sm bg-card">
         <CardContent class="p-5 flex items-center gap-4">
           <div class="w-12 h-12 rounded-2xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
-            <FileText class="w-6 h-6" />
+            <Briefcase class="w-6 h-6" />
           </div>
           <div>
-            <p class="text-xs uppercase tracking-wider font-semibold text-muted-foreground">Cobertura Laboral</p>
-            <h3 class="text-2xl font-extrabold text-foreground mt-0.5">100% Activa</h3>
+            <p class="text-xs uppercase tracking-wider font-semibold text-muted-foreground">Áreas de Trabajo</p>
+            <h3 class="text-2xl font-extrabold text-foreground mt-0.5">{{ uniqueWorkAreas }}</h3>
           </div>
         </CardContent>
       </Card>
@@ -256,7 +296,7 @@ const goToProfile = (patientId: string) => {
           <Input
             v-model="searchQuery"
             type="text"
-            placeholder="Buscar por nombre, apellido o ficha..."
+            placeholder="Buscar por nombre, ficha, área o puesto..."
             class="pl-10 rounded-xl"
           />
         </div>
@@ -267,9 +307,9 @@ const goToProfile = (patientId: string) => {
             v-model="selectedCompanyId"
             class="w-full sm:w-auto bg-muted dark:bg-card border border-border text-foreground text-sm rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-mint-500 font-semibold cursor-pointer"
           >
-            <option value="ALL">🏢 Todas las Empresas Clientes</option>
+            <option value="ALL">Todas las Empresas Clientes</option>
             <option v-for="comp in companyStore.companies" :key="comp.id" :value="comp.id">
-              🏢 {{ comp.name }}
+              {{ comp.name }}
             </option>
           </select>
         </div>
@@ -285,8 +325,24 @@ const goToProfile = (patientId: string) => {
         </CardDescription>
       </CardHeader>
       <CardContent class="p-0">
-        <div v-if="filteredPatients.length === 0" class="p-12 text-center text-muted-foreground text-sm">
-          No se encontraron pacientes registrados con los filtros aplicados.
+        <div v-if="isLoading" class="p-12 text-center text-muted-foreground text-sm">
+          <div class="inline-block animate-spin rounded-full h-7 w-7 border-b-2 border-mint-500 mb-2"></div>
+          <p>Cargando padrón de trabajadores...</p>
+        </div>
+
+        <div v-else-if="loadError" class="p-12 text-center text-rose-500 text-sm font-semibold">
+          {{ loadError }}
+        </div>
+
+        <div v-else-if="filteredPatients.length === 0" class="p-12 text-center text-muted-foreground text-sm space-y-3">
+          <p>No se encontraron pacientes registrados con los filtros aplicados.</p>
+          <Button
+            variant="outline"
+            class="rounded-xl border-mint-500/40 text-mint-700 dark:text-mint-300 font-bold cursor-pointer"
+            @click="showImportModal = true"
+          >
+            <FileSpreadsheet class="w-4 h-4 mr-1.5" /> Importar padrón desde Excel
+          </Button>
         </div>
 
         <div v-else class="overflow-x-auto">
@@ -294,21 +350,24 @@ const goToProfile = (patientId: string) => {
             <thead class="bg-muted text-muted-foreground uppercase text-xs tracking-wider border-b border-border">
               <tr>
                 <th class="py-3.5 px-6 font-bold">Paciente (Trabajador)</th>
-                <th class="py-3.5 px-6 font-bold">Ficha / Empleado</th>
-                <th class="py-3.5 px-6 font-bold">Empresa B2B Asignada</th>
-                <th class="py-3.5 px-6 font-bold">Contacto</th>
+                <th class="py-3.5 px-6 font-bold">Ficha</th>
+                <th class="py-3.5 px-6 font-bold">Empresa & Área</th>
+                <th class="py-3.5 px-6 font-bold">Perfil / Contacto</th>
                 <th class="py-3.5 px-6 font-bold text-right">Acciones</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100 dark:divide-black font-medium">
               <tr v-for="patient in filteredPatients" :key="patient.id" class="hover:bg-muted/60 transition-colors">
                 <td class="py-4 px-6 flex items-center gap-3">
-                  <div class="w-10 h-10 rounded-xl bg-mint-500/10 text-mint-600 font-bold flex items-center justify-center text-sm shadow-sm border border-mint-500/20">
-                    {{ patient.firstName.charAt(0) }}{{ patient.lastName.charAt(0) }}
+                  <div class="w-10 h-10 rounded-xl bg-mint-500/10 text-mint-600 font-bold flex items-center justify-center text-sm shadow-sm border border-mint-500/20 shrink-0">
+                    {{ patient.firstName.charAt(0) }}{{ (patient.lastName || '').charAt(0) }}
                   </div>
                   <div>
                     <div class="font-bold text-foreground">{{ patient.firstName }} {{ patient.lastName }}</div>
-                    <div class="text-xs text-slate-400">ID: {{ patient.id.slice(0, 8) }}</div>
+                    <div class="text-xs text-slate-400">
+                      {{ patient.gender === 'M' ? 'Masculino' : patient.gender === 'F' ? 'Femenino' : 'Sexo N/D' }}
+                      · {{ computeAge(patient.dateOfBirth) }}
+                    </div>
                   </div>
                 </td>
 
@@ -319,11 +378,16 @@ const goToProfile = (patientId: string) => {
                   </span>
                 </td>
 
-                <td class="py-4 px-6">
-                  <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-blue-500/10 text-blue-600 border border-blue-500/20">
+                <td class="py-4 px-6 space-y-1">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl text-xs font-semibold bg-blue-500/10 text-blue-600 border border-blue-500/20">
                     <Building2 class="w-3.5 h-3.5" />
-                    {{ patient.company?.name || 'In-House' }}
+                    {{ patient.company?.name || 'Sin empresa' }}
                   </span>
+                  <div v-if="patient.workArea || patient.jobTitle" class="text-xs text-muted-foreground">
+                    <span v-if="patient.workArea" class="font-semibold text-foreground">{{ patient.workArea }}</span>
+                    <span v-if="patient.workArea && patient.jobTitle"> · </span>
+                    <span v-if="patient.jobTitle">{{ patient.jobTitle }}</span>
+                  </div>
                 </td>
 
                 <td class="py-4 px-6 text-foreground text-xs space-y-1">
@@ -335,14 +399,14 @@ const goToProfile = (patientId: string) => {
                     <Phone class="w-3.5 h-3.5 text-slate-400" />
                     {{ patient.phone }}
                   </div>
-                  <span v-if="!patient.email && !patient.phone" class="text-slate-400 italic">Sin datos</span>
+                  <span v-if="!patient.email && !patient.phone" class="text-slate-400 italic">Sin contacto</span>
                 </td>
 
                 <td class="py-4 px-6 text-right">
                   <Button
                     variant="outline"
                     size="sm"
-                    class="rounded-xl border-border hover:bg-muted text-mint-600 hover:text-mint-700 font-bold gap-1 px-3"
+                    class="rounded-xl border-border hover:bg-muted text-mint-600 hover:text-mint-700 font-bold gap-1 px-3 cursor-pointer"
                     @click="goToProfile(patient.id)"
                   >
                     Ver Perfil <ChevronRight class="w-4 h-4" />
@@ -357,9 +421,9 @@ const goToProfile = (patientId: string) => {
 
     <!-- Modal de Creación de Paciente -->
     <div v-if="showModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div class="bg-card border border-border rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+      <div class="bg-card border border-border rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
         <h3 class="text-lg font-bold text-foreground">Dar de Alta Paciente</h3>
-        <p class="text-xs text-muted-foreground">Ingresa los datos personales del colaborador y asígnalo a su empresa cliente.</p>
+        <p class="text-xs text-muted-foreground">Ingresa los datos del colaborador y asígnalo a su empresa cliente.</p>
 
         <div v-if="formError" class="p-3 bg-rose-50 border border-rose-200 text-rose-600 rounded-xl text-xs font-semibold">
           {{ formError }}
@@ -368,31 +432,60 @@ const goToProfile = (patientId: string) => {
         <form @submit.prevent="handleSavePatient" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Nombre</label>
-              <Input v-model="formFirstName" placeholder="Ej. Roberto" required />
+              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Nombre(s) *</label>
+              <Input v-model="formFirstName" placeholder="Ej. Juan Carlos" required />
             </div>
             <div>
-              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Apellidos</label>
-              <Input v-model="formLastName" placeholder="Ej. Gómez Morales" required />
+              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Apellidos *</label>
+              <Input v-model="formLastName" placeholder="Ej. Pérez López" required />
             </div>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Nº Empleado / Ficha</label>
-              <Input v-model="formEmployeeNumber" placeholder="Ej. EMP-8821" />
+              <Input v-model="formEmployeeNumber" placeholder="Ej. 1024" />
             </div>
             <div>
-              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Empresa B2B Asignada</label>
+              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Empresa B2B Asignada *</label>
               <select
                 v-model="formCompanyId"
                 class="w-full bg-muted dark:bg-card border border-border text-foreground text-sm rounded-xl px-3 py-2.5 focus:ring-2 focus:ring-mint-500 font-semibold"
                 required
               >
                 <option v-for="comp in companyStore.companies" :key="comp.id" :value="comp.id">
-                  🏢 {{ comp.name }}
+                  {{ comp.name }}
                 </option>
               </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Sexo</label>
+              <select
+                v-model="formGender"
+                class="w-full bg-muted dark:bg-card border border-border text-foreground text-sm rounded-xl px-3 py-2.5 focus:ring-2 focus:ring-mint-500 font-semibold"
+              >
+                <option value="">Sin especificar</option>
+                <option value="M">Masculino</option>
+                <option value="F">Femenino</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Fecha de Nacimiento</label>
+              <Input v-model="formDateOfBirth" type="date" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Área de Trabajo</label>
+              <Input v-model="formWorkArea" placeholder="Ej. Estampado / Soldadura" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Puesto de Trabajo</label>
+              <Input v-model="formJobTitle" placeholder="Ej. Operador de Producción" />
             </div>
           </div>
 
@@ -408,13 +501,22 @@ const goToProfile = (patientId: string) => {
           </div>
 
           <div class="flex items-center justify-end gap-2 pt-2 border-t border-border">
-            <Button variant="outline" type="button" @click="showModal = false">Cancelar</Button>
-            <Button type="submit" class="bg-mint-500 hover:bg-mint-600 text-white font-bold" :disabled="isSubmitting">
+            <Button variant="outline" type="button" class="rounded-xl cursor-pointer" @click="showModal = false">Cancelar</Button>
+            <Button type="submit" class="bg-mint-500 hover:bg-mint-600 text-white font-bold rounded-xl cursor-pointer" :disabled="isSubmitting">
               Guardar Paciente
             </Button>
           </div>
         </form>
       </div>
     </div>
+
+    <!-- Modal de Importación Masiva Excel/CSV -->
+    <PatientImportModal
+      :open="showImportModal"
+      :companies="companyStore.companies"
+      :default-company-id="selectedCompanyId !== 'ALL' ? selectedCompanyId : undefined"
+      @close="showImportModal = false"
+      @imported="handleImported"
+    />
   </div>
 </template>

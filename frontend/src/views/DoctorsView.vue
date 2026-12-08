@@ -17,6 +17,8 @@ import {
   FileText,
   CheckCircle2,
   FileCheck,
+  PenTool,
+  Stamp,
 } from 'lucide-vue-next';
 import { useDoctorStore, type Doctor } from '../stores/doctors';
 import { Card, CardContent } from '../components/ui/card';
@@ -33,6 +35,7 @@ const name = ref('');
 const email = ref('');
 const specialty = ref('');
 const licenseId = ref('');
+const ssaRegistry = ref('');
 const university = ref('');
 const phone = ref('');
 const assignedCompanies = ref<{ id: string; name: string }[]>([]);
@@ -47,6 +50,19 @@ const currentLicenseFileUrl = ref<string | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const removeWitness = ref(false);
 
+// Gestión de firma digital y sello digital (PNG/JPG)
+const signatureFile = ref<File | null>(null);
+const signaturePreviewUrl = ref<string | null>(null);
+const currentSignatureUrl = ref<string | null>(null);
+const signatureInputRef = ref<HTMLInputElement | null>(null);
+const removeSignature = ref(false);
+
+const stampFile = ref<File | null>(null);
+const stampPreviewUrl = ref<string | null>(null);
+const currentStampUrl = ref<string | null>(null);
+const stampInputRef = ref<HTMLInputElement | null>(null);
+const removeStamp = ref(false);
+
 const clearSelectedFile = () => {
   licenseFile.value = null;
   licenseFileName.value = '';
@@ -56,6 +72,30 @@ const clearSelectedFile = () => {
 const removeExistingWitness = () => {
   currentLicenseFileUrl.value = null;
   removeWitness.value = true;
+};
+
+const clearSelectedSignature = () => {
+  signatureFile.value = null;
+  if (signaturePreviewUrl.value) URL.revokeObjectURL(signaturePreviewUrl.value);
+  signaturePreviewUrl.value = null;
+  if (signatureInputRef.value) signatureInputRef.value.value = '';
+};
+
+const removeExistingSignature = () => {
+  currentSignatureUrl.value = null;
+  removeSignature.value = true;
+};
+
+const clearSelectedStamp = () => {
+  stampFile.value = null;
+  if (stampPreviewUrl.value) URL.revokeObjectURL(stampPreviewUrl.value);
+  stampPreviewUrl.value = null;
+  if (stampInputRef.value) stampInputRef.value.value = '';
+};
+
+const removeExistingStamp = () => {
+  currentStampUrl.value = null;
+  removeStamp.value = true;
 };
 
 onMounted(() => {
@@ -68,13 +108,19 @@ const openCreateModal = () => {
   email.value = '';
   specialty.value = 'Medicina General';
   licenseId.value = '';
+  ssaRegistry.value = '';
   university.value = '';
   phone.value = '';
   assignedCompanies.value = [];
-  licenseFile.value = null;
-  licenseFileName.value = '';
+  clearSelectedFile();
   currentLicenseFileUrl.value = null;
   removeWitness.value = false;
+  clearSelectedSignature();
+  currentSignatureUrl.value = null;
+  removeSignature.value = false;
+  clearSelectedStamp();
+  currentStampUrl.value = null;
+  removeStamp.value = false;
   formError.value = '';
   showModal.value = true;
 };
@@ -85,6 +131,7 @@ const openEditModal = (doctor: Doctor) => {
   email.value = doctor.user.email;
   specialty.value = doctor.specialty || 'Medicina General';
   licenseId.value = doctor.licenseId || '';
+  ssaRegistry.value = doctor.ssaRegistry || '';
   university.value = doctor.university || '';
   phone.value = doctor.phone || '';
   if (doctor.companies && doctor.companies.length > 0) {
@@ -94,10 +141,15 @@ const openEditModal = (doctor: Doctor) => {
   } else {
     assignedCompanies.value = [];
   }
-  licenseFile.value = null;
-  licenseFileName.value = '';
+  clearSelectedFile();
   currentLicenseFileUrl.value = doctor.licenseFileUrl || null;
   removeWitness.value = false;
+  clearSelectedSignature();
+  currentSignatureUrl.value = doctor.signatureUrl || null;
+  removeSignature.value = false;
+  clearSelectedStamp();
+  currentStampUrl.value = doctor.stampUrl || null;
+  removeStamp.value = false;
   formError.value = '';
   showModal.value = true;
 };
@@ -105,10 +157,15 @@ const openEditModal = (doctor: Doctor) => {
 const closeModal = () => {
   showModal.value = false;
   editingDoctorId.value = null;
-  licenseFile.value = null;
-  licenseFileName.value = '';
+  clearSelectedFile();
   currentLicenseFileUrl.value = null;
   removeWitness.value = false;
+  clearSelectedSignature();
+  currentSignatureUrl.value = null;
+  removeSignature.value = false;
+  clearSelectedStamp();
+  currentStampUrl.value = null;
+  removeStamp.value = false;
 };
 
 // Optimización y compresión ligera de imágenes en canvas antes de subir
@@ -195,6 +252,38 @@ const handleFileChange = async (event: Event) => {
   formError.value = '';
 };
 
+const handleAssetImageChange = (event: Event, kind: 'signature' | 'stamp') => {
+  const input = event.target as HTMLInputElement;
+  if (!input.files || input.files.length === 0) return;
+
+  const file = input.files[0];
+  const validTypes = ['image/png', 'image/jpeg', 'image/webp'];
+  if (!validTypes.includes(file.type)) {
+    formError.value = 'La firma y el sello deben ser imágenes PNG, JPG o WEBP.';
+    input.value = '';
+    return;
+  }
+  if (file.size > 3 * 1024 * 1024) {
+    formError.value = 'La imagen supera el máximo permitido de 3 MB.';
+    input.value = '';
+    return;
+  }
+
+  const previewUrl = URL.createObjectURL(file);
+  if (kind === 'signature') {
+    if (signaturePreviewUrl.value) URL.revokeObjectURL(signaturePreviewUrl.value);
+    signatureFile.value = file;
+    signaturePreviewUrl.value = previewUrl;
+    removeSignature.value = false;
+  } else {
+    if (stampPreviewUrl.value) URL.revokeObjectURL(stampPreviewUrl.value);
+    stampFile.value = file;
+    stampPreviewUrl.value = previewUrl;
+    removeStamp.value = false;
+  }
+  formError.value = '';
+};
+
 const handleSaveDoctor = async () => {
   const trimmedName = name.value.trim();
   const trimmedEmail = email.value.trim().toLowerCase();
@@ -232,12 +321,24 @@ const handleSaveDoctor = async () => {
     formData.append('email', trimmedEmail);
     formData.append('specialty', trimmedSpecialty || 'Medicina General');
     if (trimmedLicenseId) formData.append('licenseId', trimmedLicenseId);
+    if (ssaRegistry.value.trim()) formData.append('ssaRegistry', ssaRegistry.value.trim());
+    else if (editingDoctorId.value) formData.append('ssaRegistry', '');
     if (trimmedUniversity) formData.append('university', trimmedUniversity);
     if (trimmedPhone) formData.append('phone', trimmedPhone);
     if (licenseFile.value) {
       formData.append('licenseFile', licenseFile.value);
     } else if (removeWitness.value) {
       formData.append('removeLicenseFile', 'true');
+    }
+    if (signatureFile.value) {
+      formData.append('signatureFile', signatureFile.value);
+    } else if (removeSignature.value) {
+      formData.append('removeSignatureFile', 'true');
+    }
+    if (stampFile.value) {
+      formData.append('stampFile', stampFile.value);
+    } else if (removeStamp.value) {
+      formData.append('removeStampFile', 'true');
     }
 
     if (editingDoctorId.value) {
@@ -388,20 +489,45 @@ const getFileUrl = (url: string | null | undefined) => {
                       <Award class="w-3.5 h-3.5 text-slate-400" />
                       {{ doctor.licenseId }}
                     </div>
-                    <div v-if="doctor.licenseFileUrl">
+                    <div v-if="doctor.ssaRegistry" class="text-[11px] font-mono text-muted-foreground">
+                      SSA: {{ doctor.ssaRegistry }}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
                       <a
+                        v-if="doctor.licenseFileUrl"
                         :href="getFileUrl(doctor.licenseFileUrl)"
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="inline-flex items-center gap-1 px-2.5 py-0.5 bg-mint-500/10 hover:bg-mint-500/20 text-mint-700 dark:text-mint-300 border border-mint-500/30 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                        class="inline-flex items-center gap-1 px-2 py-0.5 bg-mint-500/10 hover:bg-mint-500/20 text-mint-700 dark:text-mint-300 border border-mint-500/30 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
                         title="Ver o descargar comprobante"
                       >
                         <FileCheck class="w-3 h-3 text-mint-600" />
                         Cédula
                       </a>
+                      <a
+                        v-if="doctor.signatureUrl"
+                        :href="getFileUrl(doctor.signatureUrl)"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center gap-1 px-2 py-0.5 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                        title="Ver firma digital"
+                      >
+                        <PenTool class="w-3 h-3" />
+                        Firma
+                      </a>
+                      <a
+                        v-if="doctor.stampUrl"
+                        :href="getFileUrl(doctor.stampUrl)"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                        title="Ver sello digital"
+                      >
+                        <Stamp class="w-3 h-3" />
+                        Sello
+                      </a>
                     </div>
-                    <span v-else-if="!doctor.licenseId" class="text-xs text-muted-foreground italic">Sin cédula</span>
-                    <span v-else class="text-[11px] text-slate-400 italic block">Sin testigo</span>
+                    <span v-if="!doctor.licenseId && !doctor.licenseFileUrl && !doctor.signatureUrl && !doctor.stampUrl" class="text-xs text-muted-foreground italic">Sin credenciales</span>
                   </td>
                   <td class="px-4 py-3.5">
                     <div v-if="(doctor.companies && doctor.companies.length > 0) || doctor.company" class="flex flex-wrap gap-1.5 max-w-xs">
@@ -486,9 +612,14 @@ const getFileUrl = (url: string | null | undefined) => {
               <Input v-model="licenseId" placeholder="Ej. 12345678" maxlength="8" :disabled="isSubmitting" />
             </div>
             <div>
-              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Especialidad Médica</label>
-              <Input v-model="specialty" placeholder="Ej. Medicina General" :disabled="isSubmitting" />
+              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Registro SSA</label>
+              <Input v-model="ssaRegistry" placeholder="Ej. SSA-12345" :disabled="isSubmitting" />
             </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Especialidad Médica</label>
+            <Input v-model="specialty" placeholder="Ej. Medicina del Trabajo" :disabled="isSubmitting" />
           </div>
 
           <div>
@@ -587,6 +718,83 @@ const getFileUrl = (url: string | null | undefined) => {
                 >
                   <Trash2 class="w-3.5 h-3.5" /> Eliminar
                 </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Firma Digital y Sello Digital (para Certificación de Audiometrías) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            <!-- Firma Digital -->
+            <div class="space-y-2">
+              <label class="block text-xs font-bold text-muted-foreground uppercase flex items-center gap-1.5">
+                <PenTool class="w-3.5 h-3.5 text-mint-500" /> Firma Digital (PNG/JPG)
+              </label>
+              <div
+                class="border-2 border-dashed border-border hover:border-mint-500/50 rounded-2xl p-3 text-center cursor-pointer transition-colors bg-muted/40 min-h-[112px] flex flex-col items-center justify-center gap-2"
+                @click="signatureInputRef?.click()"
+              >
+                <input
+                  ref="signatureInputRef"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  class="hidden"
+                  @change="(e) => handleAssetImageChange(e, 'signature')"
+                />
+                <template v-if="signaturePreviewUrl || currentSignatureUrl">
+                  <img
+                    :src="signaturePreviewUrl || getFileUrl(currentSignatureUrl)"
+                    alt="Vista previa de firma"
+                    class="max-h-16 object-contain bg-white rounded-lg p-1 border border-border"
+                  />
+                  <button
+                    type="button"
+                    class="text-rose-500 hover:underline text-[11px] font-bold cursor-pointer"
+                    @click.stop="signaturePreviewUrl ? clearSelectedSignature() : removeExistingSignature()"
+                  >
+                    Quitar firma
+                  </button>
+                </template>
+                <template v-else>
+                  <Upload class="w-4 h-4 text-mint-600" />
+                  <span class="text-[11px] text-muted-foreground font-medium">Subir firma (ideal PNG transparente)</span>
+                </template>
+              </div>
+            </div>
+
+            <!-- Sello Digital -->
+            <div class="space-y-2">
+              <label class="block text-xs font-bold text-muted-foreground uppercase flex items-center gap-1.5">
+                <Stamp class="w-3.5 h-3.5 text-mint-500" /> Sello Digital (PNG/JPG)
+              </label>
+              <div
+                class="border-2 border-dashed border-border hover:border-mint-500/50 rounded-2xl p-3 text-center cursor-pointer transition-colors bg-muted/40 min-h-[112px] flex flex-col items-center justify-center gap-2"
+                @click="stampInputRef?.click()"
+              >
+                <input
+                  ref="stampInputRef"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  class="hidden"
+                  @change="(e) => handleAssetImageChange(e, 'stamp')"
+                />
+                <template v-if="stampPreviewUrl || currentStampUrl">
+                  <img
+                    :src="stampPreviewUrl || getFileUrl(currentStampUrl)"
+                    alt="Vista previa de sello"
+                    class="max-h-16 object-contain bg-white rounded-lg p-1 border border-border"
+                  />
+                  <button
+                    type="button"
+                    class="text-rose-500 hover:underline text-[11px] font-bold cursor-pointer"
+                    @click.stop="stampPreviewUrl ? clearSelectedStamp() : removeExistingStamp()"
+                  >
+                    Quitar sello
+                  </button>
+                </template>
+                <template v-else>
+                  <Upload class="w-4 h-4 text-mint-600" />
+                  <span class="text-[11px] text-muted-foreground font-medium">Subir sello médico (PNG/JPG)</span>
+                </template>
               </div>
             </div>
           </div>

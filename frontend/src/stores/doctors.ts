@@ -16,8 +16,11 @@ export interface Doctor {
   userId: string;
   specialty: string;
   licenseId?: string | null;
+  ssaRegistry?: string | null;
   university?: string | null;
   licenseFileUrl?: string | null;
+  signatureUrl?: string | null;
+  stampUrl?: string | null;
   phone?: string | null;
   companyId?: string | null;
   createdAt: string;
@@ -33,8 +36,11 @@ export interface CreateDoctorPayload {
   password?: string;
   specialty?: string;
   licenseId?: string;
+  ssaRegistry?: string;
   university?: string;
   licenseFileUrl?: string;
+  signatureUrl?: string;
+  stampUrl?: string;
   phone?: string;
   companyId?: string;
 }
@@ -44,8 +50,11 @@ export interface UpdateDoctorPayload {
   email?: string;
   specialty?: string;
   licenseId?: string;
+  ssaRegistry?: string;
   university?: string;
   licenseFileUrl?: string;
+  signatureUrl?: string;
+  stampUrl?: string;
   phone?: string;
   companyId?: string;
 }

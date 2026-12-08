@@ -85,11 +85,13 @@ model Company {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  patients      Patient[]
-  contracts     Contract[]
-  doctors       Doctor[]
-  transactions  Transaction[]
-  consultations Consultation[]
+  patients         Patient[]
+  contracts        Contract[]
+  doctors          Doctor[]
+  transactions     Transaction[]
+  consultations    Consultation[]
+  audiometries     AudiometryStudy[]
+  informedConsents InformedConsent[]
 
   @@map("companies")
 }
@@ -100,9 +102,12 @@ model Doctor {
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   specialty      String   @default("General")
   licenseId      String?
+  ssaRegistry    String?
   university     String?
   phone          String?
   licenseFileUrl String?
+  signatureUrl   String?
+  stampUrl       String?
   companyId      String?
   company        Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
   createdAt      DateTime @default(now())
@@ -111,24 +116,32 @@ model Doctor {
   contracts     Contract[]
   transactions  Transaction[]
   consultations Consultation[]
+  audiometries  AudiometryStudy[]
 
   @@map("doctors")
 }
 
 model Patient {
-  id             String         @id @default(uuid())
-  firstName      String
-  lastName       String
-  email          String?
-  phone          String?
-  dateOfBirth    DateTime?
-  employeeNumber String?
-  companyId      String
-  company        Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  consultations  Consultation[]
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  id               String            @id @default(uuid())
+  firstName        String
+  lastName         String
+  email            String?
+  phone            String?
+  gender           String?
+  dateOfBirth      DateTime?
+  hireDate         DateTime?
+  employeeNumber   String?
+  workArea         String?
+  jobTitle         String?
+  companyId        String
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  consultations    Consultation[]
+  audiometries     AudiometryStudy[]
+  informedConsents InformedConsent[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
+  @@index([companyId, employeeNumber])
   @@map("patients")
 }
 
@@ -198,4 +211,89 @@ model Consultation {
   updatedAt              DateTime           @updatedAt
 
   @@map("consultations")
+}
+
+// ========================================================
+// Módulo de Audiometrías Ocupacionales y Consentimientos
+// ========================================================
+
+model AudiometryDevice {
+  id              String            @id @default(uuid())
+  brand           String            @default("Grason-Stadler")
+  model           String
+  serialNumber    String?
+  calibrationDate DateTime
+  calibrationCert String?
+  isDefault       Boolean           @default(false)
+  isActive        Boolean           @default(true)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  audiometries AudiometryStudy[]
+
+  @@map("audiometry_devices")
+}
+
+model ClinicSettings {
+  id              String   @id @default("default")
+  serviceName     String   @default("Servicios de Salud Ocupacional")
+  address         String?
+  phone           String?
+  email           String?
+  logoUrl         String?
+  consentTemplate String?
+  updatedAt       DateTime @updatedAt
+
+  @@map("clinic_settings")
+}
+
+model AudiometryStudy {
+  id               String            @id @default(uuid())
+  patientId        String
+  patient          Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  companyId        String
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  doctorId         String?
+  doctor           Doctor?           @relation(fields: [doctorId], references: [id], onDelete: SetNull)
+  deviceId         String?
+  device           AudiometryDevice? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  studyDate        DateTime          @default(now())
+  otoscopyRight    String            @default("NORMAL")
+  otoscopyLeft     String            @default("NORMAL")
+  questionnaire    Json              @default("{}")
+  thresholdsRight  Json              @default("{}")
+  thresholdsLeft   Json              @default("{}")
+  descriptionRight String?
+  descriptionLeft  String?
+  diagnosisRight   String?
+  diagnosisLeft    String?
+  recommendations  String?
+  pdfUrl           String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  informedConsent InformedConsent?
+
+  @@index([companyId, studyDate])
+  @@index([patientId, studyDate])
+  @@map("audiometry_studies")
+}
+
+model InformedConsent {
+  id                String           @id @default(uuid())
+  patientId         String
+  patient           Patient          @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  companyId         String
+  company           Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  audiometryStudyId String?          @unique
+  audiometryStudy   AudiometryStudy? @relation(fields: [audiometryStudyId], references: [id], onDelete: SetNull)
+  consentText       String
+  signatureUrl      String?
+  signedAt          DateTime         @default(now())
+  pdfUrl            String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([patientId, signedAt])
+  @@map("informed_consents")
 }

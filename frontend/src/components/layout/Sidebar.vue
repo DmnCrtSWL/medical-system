@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink, useRoute } from 'vue-router';
-import { Building2, FileText, TrendingUp, Stethoscope, DollarSign, Activity, UserCheck, Users } from 'lucide-vue-next';
+import { Building2, FileText, TrendingUp, Stethoscope, DollarSign, Activity, UserCheck, Users, Ear } from 'lucide-vue-next';
 import { useAuthStore } from '../../stores/auth';
 import { computed } from 'vue';
 
@@ -38,6 +38,9 @@ const isAdmin = computed(() => authStore.user?.role?.toUpperCase() === 'ADMIN');
         </RouterLink>
         <RouterLink to="/patients" class="flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all font-medium text-sm" :class="[route.path.startsWith('/patients') ? 'bg-mint-500/15 text-mint-400 shadow-inner' : 'text-slate-400 hover:bg-navy-800 hover:text-white']">
           <UserCheck class="w-4 h-4" /> Pacientes
+        </RouterLink>
+        <RouterLink to="/audiometries" class="flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all font-medium text-sm" :class="[route.path.startsWith('/audiometries') ? 'bg-mint-500/15 text-mint-400 shadow-inner' : 'text-slate-400 hover:bg-navy-800 hover:text-white']">
+          <Ear class="w-4 h-4" /> Audiometrías
         </RouterLink>
         <RouterLink v-if="isAdmin" to="/contracts" class="flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all font-medium text-sm" :class="[route.path === '/contracts' ? 'bg-mint-500/15 text-mint-400 shadow-inner' : 'text-slate-400 hover:bg-navy-800 hover:text-white']">
           <FileText class="w-4 h-4" /> Contratos

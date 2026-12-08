@@ -11,9 +11,12 @@ import {
   Save,
   Stethoscope,
   Sliders,
+  Activity,
 } from 'lucide-vue-next';
 import Button from '../ui/Button.vue';
 import Input from '../ui/Input.vue';
+import ThresholdMatrixInput from './ThresholdMatrixInput.vue';
+import AudiogramChart from './AudiogramChart.vue';
 import api from '../../services/api';
 import type { Company } from '../../stores/companies';
 import type { Doctor } from '../../stores/doctors';
@@ -591,6 +594,22 @@ const handleSave = async () => {
               <span class="font-bold text-foreground">Texto ORL en reporte: </span>
               {{ formattedOrlPreview }}
             </div>
+          </div>
+        </section>
+
+        <!-- SECCIÓN 4: Captura de Umbrales Auditivos y Audiogramas OD / OI -->
+        <section class="p-5 rounded-2xl bg-muted/40 border border-border space-y-4">
+          <div class="flex items-center gap-2 text-sm font-extrabold text-foreground">
+            <Activity class="w-4 h-4 text-mint-600" />
+            <span>4. Medición Audiométrica (Inicio de Audición) y Gráficas Separadas</span>
+          </div>
+
+          <ThresholdMatrixInput v-model="thresholdsRight" ear="right" />
+          <ThresholdMatrixInput v-model="thresholdsLeft" ear="left" />
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+            <AudiogramChart ear="right" :thresholds="thresholdsRight" />
+            <AudiogramChart ear="left" :thresholds="thresholdsLeft" />
           </div>
         </section>
 

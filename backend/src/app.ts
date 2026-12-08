@@ -17,6 +17,9 @@ import clinicSettingsRoutes from './routes/clinicSettings.routes';
 import audiometryRoutes from './routes/audiometry.routes';
 import consentRoutes from './routes/consent.routes';
 import multer from 'multer';
+import publicRoutes from './routes/public.routes';
+import portalRoutes from './routes/portal.routes';
+import questionnaireRoutes from './routes/questionnaire.routes';
 import { logger, morganStream } from './utils/logger';
 
 dotenv.config();
@@ -70,6 +73,9 @@ app.use('/api/audiometry-devices', audiometryDeviceRoutes);
 app.use('/api/clinic-settings', clinicSettingsRoutes);
 app.use('/api/audiometries', audiometryRoutes);
 app.use('/api/consents', consentRoutes);
+app.use('/api/public', publicRoutes);
+app.use('/api/portal', portalRoutes);
+app.use('/api/questionnaires', questionnaireRoutes);
 
 // Endpoint de Salud / Prueba
 app.get('/api/health', (_req: Request, res: Response) => {

@@ -21,6 +21,13 @@ export const authenticateToken = (
   try {
     const decodedPayload = verifyToken(token);
     req.user = decodedPayload;
+
+    // Las cuentas CLIENT (compradas en la landing) no deben ver datos clínicos ni administrativos
+    if (decodedPayload.role === 'CLIENT' && !['/api/portal', '/api/auth'].includes(req.baseUrl)) {
+      res.status(403).json({ message: 'Access denied: insufficient permissions for this resource' });
+      return;
+    }
+
     next();
   } catch (error) {
     res.status(403).json({ message: 'Invalid or expired token' });

@@ -1,0 +1,491 @@
+import PDFDocument from 'pdfkit';
+import fs from 'fs';
+import path from 'path';
+import { AUDIOMETRY_FREQUENCIES, type EarThresholds } from '../controllers/audiometry.controller';
+import { formatQuestionnaireSummary } from './audiometryQuestionnaire';
+import { evaluateAudiometry } from '../services/audiometryEngine.service';
+
+export interface AudiometryPdfData {
+  id: string;
+  studyDate: Date;
+  otoscopyRight: string;
+  otoscopyLeft: string;
+  questionnaire: unknown;
+  thresholdsRight: EarThresholds;
+  thresholdsLeft: EarThresholds;
+  descriptionRight?: string | null;
+  descriptionLeft?: string | null;
+  diagnosisRight?: string | null;
+  diagnosisLeft?: string | null;
+  recommendations?: string | null;
+  patient: {
+    firstName: string;
+    lastName: string;
+    employeeNumber?: string | null;
+    gender?: string | null;
+    dateOfBirth?: Date | null;
+    workArea?: string | null;
+    jobTitle?: string | null;
+  };
+  company: {
+    name: string;
+    legalName?: string | null;
+  };
+  doctor?: {
+    specialty?: string | null;
+    licenseId?: string | null;
+    ssaRegistry?: string | null;
+    signatureUrl?: string | null;
+    stampUrl?: string | null;
+    user: {
+      name: string;
+    };
+  } | null;
+  device?: {
+    brand: string;
+    model: string;
+    calibrationDate: Date;
+  } | null;
+  clinicSettings?: {
+    serviceName: string;
+    address?: string | null;
+    phone?: string | null;
+    email?: string | null;
+  } | null;
+}
+
+const formatEsDate = (dt: Date): string =>
+  dt.toLocaleDateString('es-MX', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+
+const computeAgeLabel = (dob?: Date | null, refDate: Date = new Date()): string => {
+  if (!dob) return 'N/D';
+  let age = refDate.getUTCFullYear() - dob.getUTCFullYear();
+  const m = refDate.getUTCMonth() - dob.getUTCMonth();
+  if (m < 0 || (m === 0 && refDate.getUTCDate() < dob.getUTCDate())) age--;
+  return age >= 0 ? `${age} años` : 'N/D';
+};
+
+const resolveSafeUploadImage = (
+  url: string | null | undefined,
+  allowedPrefix: string,
+  subDir: string
+): string | null => {
+  if (!url || !url.startsWith(allowedPrefix)) return null;
+  try {
+    const baseDir = path.resolve(__dirname, '../../uploads', subDir);
+    const filename = path.basename(url);
+    if (!filename || filename === '.' || filename === '..') return null;
+    const ext = path.extname(filename).toLowerCase();
+    // PDFKit incrusta nativamente PNG y JPEG
+    if (!['.png', '.jpg', '.jpeg'].includes(ext)) return null;
+    const fullPath = path.resolve(baseDir, filename);
+    if (!fullPath.startsWith(baseDir + path.sep)) return null;
+    if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+      return fullPath;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+};
+
+const drawAudiogramVector = (
+  doc: PDFKit.PDFDocument,
+  options: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    side: 'right' | 'left';
+    thresholds: EarThresholds;
+  }
+) => {
+  const { x, y, width, height, side, thresholds } = options;
+  const isRight = side === 'right';
+  const color = isRight ? '#DC2626' : '#2563EB';
+  const title = isRight ? 'OÍDO DERECHO (OD — O)' : 'OÍDO IZQUIERDO (OI — X)';
+
+  const padLeft = 24;
+  const padRight = 10;
+  const padTop = 24;
+  const padBottom = 14;
+  const plotX = x + padLeft;
+  const plotY = y + padTop;
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
+
+  // Contenedor y título
+  doc.save();
+  doc.roundedRect(x, y, width, height, 6).fillAndStroke('#FFFFFF', '#CBD5E1');
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(7.5)
+    .fillColor(color)
+    .text(title, x + 8, y + 5, { width: width - 16, align: 'center' });
+
+  const minDb = -10;
+  const maxDb = 120;
+  const yForDb = (db: number) => plotY + ((db - minDb) / (maxDb - minDb)) * plotH;
+  const xForIdx = (idx: number) =>
+    plotX + (idx / (AUDIOMETRY_FREQUENCIES.length - 1)) * plotW;
+
+  // Banda de normalidad 0–20 dB
+  const bandTop = yForDb(0);
+  const bandH = yForDb(20) - bandTop;
+  doc.rect(plotX, bandTop, plotW, bandH).fillOpacity(0.15).fill('#10B981');
+  doc.fillOpacity(1);
+
+  // Cuadrícula horizontal (cada 10 dB)
+  for (let db = -10; db <= 120; db += 10) {
+    const gy = yForDb(db);
+    const isLimit = db === 20;
+    doc
+      .strokeColor(isLimit ? '#10B981' : '#E2E8F0')
+      .lineWidth(isLimit ? 0.8 : 0.4);
+    if (isLimit) doc.dash(3, { space: 2 });
+    doc.moveTo(plotX, gy).lineTo(plotX + plotW, gy).stroke();
+    if (isLimit) doc.undash();
+
+    if (db % 20 === 0 || db === -10) {
+      doc
+        .font('Helvetica')
+        .fontSize(5.5)
+        .fillColor('#64748B')
+        .text(String(db), x + 2, gy - 2.5, { width: padLeft - 5, align: 'right' });
+    }
+  }
+
+  // Cuadrícula vertical (10 frecuencias 250–8000 Hz)
+  AUDIOMETRY_FREQUENCIES.forEach((freq, idx) => {
+    const gx = xForIdx(idx);
+    doc.strokeColor('#E2E8F0').lineWidth(0.4).moveTo(gx, plotY).lineTo(gx, plotY + plotH).stroke();
+    const label = freq >= 1000 ? `${freq / 1000}k` : String(freq);
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(5.5)
+      .fillColor('#334155')
+      .text(label, gx - 10, plotY - 9, { width: 20, align: 'center' });
+  });
+
+  // Borde del área de trazado
+  doc.strokeColor('#94A3B8').lineWidth(0.7).rect(plotX, plotY, plotW, plotH).stroke();
+
+  // Puntos medidos
+  const pts: { x: number; y: number; noResponse: boolean }[] = [];
+  AUDIOMETRY_FREQUENCIES.forEach((freq, idx) => {
+    const entry = thresholds?.[String(freq)];
+    if (!entry || entry.db === null || entry.db === undefined || !Number.isFinite(entry.db)) return;
+    const clamped = Math.max(minDb, Math.min(maxDb, entry.db));
+    pts.push({
+      x: xForIdx(idx),
+      y: yForDb(clamped),
+      noResponse: Boolean(entry.noResponse),
+    });
+  });
+
+  // Línea continua
+  if (pts.length >= 2) {
+    doc.strokeColor(color).lineWidth(1.3);
+    doc.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) {
+      doc.lineTo(pts[i].x, pts[i].y);
+    }
+    doc.stroke();
+  }
+
+  // Marcadores O (rojo) o X (azul) + SR
+  pts.forEach((pt) => {
+    if (isRight) {
+      doc.circle(pt.x, pt.y, 2.8).fillAndStroke('#FFFFFF', color);
+    } else {
+      doc
+        .strokeColor(color)
+        .lineWidth(1.3)
+        .moveTo(pt.x - 2.6, pt.y - 2.6)
+        .lineTo(pt.x + 2.6, pt.y + 2.6)
+        .moveTo(pt.x + 2.6, pt.y - 2.6)
+        .lineTo(pt.x - 2.6, pt.y + 2.6)
+        .stroke();
+    }
+
+    if (pt.noResponse) {
+      const dx = isRight ? -4 : 4;
+      doc
+        .strokeColor(color)
+        .lineWidth(1)
+        .moveTo(pt.x, pt.y + 3)
+        .lineTo(pt.x + dx, pt.y + 8)
+        .stroke();
+    }
+  });
+
+  doc
+    .font('Helvetica')
+    .fontSize(5.5)
+    .fillColor('#64748B')
+    .text('Frecuencia (Hz) · Banda verde = 0–20 dB (Normal)', plotX, plotY + plotH + 3, {
+      width: plotW,
+      align: 'center',
+    });
+
+  doc.restore();
+};
+
+export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Buffer> => {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'LETTER', margin: 36 });
+    const chunks: Buffer[] = [];
+    doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const pageW = doc.page.width;
+    const margin = 36;
+    const contentW = pageW - margin * 2;
+
+    const { formattedPathological, formattedOrl } = formatQuestionnaireSummary(data.questionnaire);
+    const fallbackEval = evaluateAudiometry(data.thresholdsRight, data.thresholdsLeft);
+
+    const descRight = data.descriptionRight || fallbackEval.right.description;
+    const descLeft = data.descriptionLeft || fallbackEval.left.description;
+    const diagRight = data.diagnosisRight || fallbackEval.right.diagnosis;
+    const diagLeft = data.diagnosisLeft || fallbackEval.left.diagnosis;
+    const recs = data.recommendations || fallbackEval.recommendations;
+
+    // ─── ENCABEZADO ────────────────────────────────────────────────────────────
+    doc.roundedRect(margin, margin, contentW, 44, 8).fill('#0A2540');
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(14)
+      .fillColor('#FFFFFF')
+      .text('EXAMEN AUDIOMÉTRICO', margin + 14, margin + 10);
+    doc
+      .font('Helvetica')
+      .fontSize(8)
+      .fillColor('#34D399')
+      .text(
+        (data.clinicSettings?.serviceName || 'SERVICIOS DE SALUD OCUPACIONAL').toUpperCase(),
+        margin + 14,
+        margin + 28
+      );
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(8.5)
+      .fillColor('#FFFFFF')
+      .text(`Fecha: ${formatEsDate(data.studyDate)}`, margin + contentW - 190, margin + 16, {
+        width: 176,
+        align: 'right',
+      });
+
+    let y = margin + 54;
+
+    // ─── FICHA DE IDENTIFICACIÓN ───────────────────────────────────────────────
+    const fullName = `${data.patient.firstName} ${data.patient.lastName}`.trim().toUpperCase();
+    const genderLabel =
+      data.patient.gender === 'M'
+        ? 'MASCULINO'
+        : data.patient.gender === 'F'
+          ? 'FEMENINO'
+          : 'N/D';
+    const ageLabel = computeAgeLabel(data.patient.dateOfBirth, data.studyDate);
+
+    doc.roundedRect(margin, y, contentW, 66, 6).fillAndStroke('#F8FAFC', '#CBD5E1');
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(7.5)
+      .fillColor('#0A2540')
+      .text('FICHA DE IDENTIFICACIÓN', margin + 10, y + 6);
+
+    const col1X = margin + 10;
+    const col2X = margin + contentW * 0.54;
+
+    const writeField = (label: string, value: string, fx: number, fy: number, w: number) => {
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#475569').text(`${label}: `, fx, fy, {
+        continued: true,
+        width: w,
+      });
+      doc.font('Helvetica').fillColor('#0F172A').text(value || '—');
+    };
+
+    writeField('NOMBRE', fullName, col1X, y + 19, contentW * 0.5);
+    writeField('EDAD / SEXO', `${ageLabel}  |  ${genderLabel}`, col2X, y + 19, contentW * 0.44);
+    writeField('EMPRESA', data.company.name.toUpperCase(), col1X, y + 32, contentW * 0.5);
+    writeField('NO. EMPLEADO', data.patient.employeeNumber || '—', col2X, y + 32, contentW * 0.44);
+    writeField('ÁREA DE TRABAJO', data.patient.workArea || '—', col1X, y + 45, contentW * 0.5);
+    writeField('PUESTO', data.patient.jobTitle || '—', col2X, y + 45, contentW * 0.44);
+
+    y += 74;
+
+    // ─── ANTECEDENTES Y OTOSCOPÍA ──────────────────────────────────────────────
+    const deviceLine = data.device
+      ? `Audiómetro ${data.device.brand} ${data.device.model} con calibración certificada: ${formatEsDate(data.device.calibrationDate)}.`
+      : 'Audiómetro con calibración anual vigente.';
+
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0A2540').text('ANTECEDENTES Y EXPLORACIÓN', margin, y);
+    y += 11;
+
+    const infoBlock = [
+      { label: 'Antecedentes Patológicos', val: formattedPathological },
+      { label: 'Otoscopía', val: `OD: ${data.otoscopyRight || 'NORMAL'}   |   OI: ${data.otoscopyLeft || 'NORMAL'}` },
+      { label: 'Antecedentes ORL / EPP / Síntomas', val: formattedOrl },
+      { label: 'Equipo Utilizado', val: deviceLine },
+    ];
+
+    for (const item of infoBlock) {
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#334155').text(`${item.label}: `, margin, y, {
+        continued: true,
+        width: contentW,
+      });
+      doc.font('Helvetica').fillColor('#0F172A').text(item.val, { width: contentW });
+      y = doc.y + 3;
+    }
+
+    y += 5;
+
+    // ─── AUDIOGRAMAS VECTORIALES SEPARADOS (OD / OI) ───────────────────────────
+    const gap = 12;
+    const chartW = (contentW - gap) / 2;
+    const chartH = 182;
+
+    drawAudiogramVector(doc, {
+      x: margin,
+      y,
+      width: chartW,
+      height: chartH,
+      side: 'right',
+      thresholds: data.thresholdsRight,
+    });
+
+    drawAudiogramVector(doc, {
+      x: margin + chartW + gap,
+      y,
+      width: chartW,
+      height: chartH,
+      side: 'left',
+      thresholds: data.thresholdsLeft,
+    });
+
+    y += chartH + 10;
+
+    // ─── DESCRIPCIÓN, DIAGNÓSTICO Y RECOMENDACIONES ────────────────────────────
+    const halfW = (contentW - gap) / 2;
+
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0A2540').text('DESCRIPCIÓN OÍDO DERECHO:', margin, y);
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0A2540').text('DESCRIPCIÓN OÍDO IZQUIERDO:', margin + halfW + gap, y);
+    y += 10;
+
+    const descStartY = y;
+    doc.font('Helvetica').fontSize(7.5).fillColor('#1E293B').text(descRight, margin, descStartY, { width: halfW });
+    const rightDescEndY = doc.y;
+    doc.font('Helvetica').fontSize(7.5).fillColor('#1E293B').text(descLeft, margin + halfW + gap, descStartY, { width: halfW });
+    const leftDescEndY = doc.y;
+    y = Math.max(rightDescEndY, leftDescEndY) + 8;
+
+    // Diagnósticos resaltados
+    doc.roundedRect(margin, y, halfW, 30, 5).fillAndStroke('#F1F5F9', '#CBD5E1');
+    doc.font('Helvetica-Bold').fontSize(7).fillColor('#475569').text('DIAGNÓSTICO OÍDO DERECHO:', margin + 8, y + 5);
+    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#0A2540').text(diagRight, margin + 8, y + 15, { width: halfW - 16 });
+
+    doc.roundedRect(margin + halfW + gap, y, halfW, 30, 5).fillAndStroke('#F1F5F9', '#CBD5E1');
+    doc.font('Helvetica-Bold').fontSize(7).fillColor('#475569').text('DIAGNÓSTICO OÍDO IZQUIERDO:', margin + halfW + gap + 8, y + 5);
+    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#0A2540').text(diagLeft, margin + halfW + gap + 8, y + 15, { width: halfW - 16 });
+
+    y += 38;
+
+    // Recomendaciones
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0A2540').text('RECOMENDACIONES:', margin, y);
+    y += 10;
+    doc.font('Helvetica').fontSize(7.8).fillColor('#1E293B').text(recs, margin, y, { width: contentW });
+    y = doc.y + 12;
+
+    // ─── CERTIFICACIÓN MÉDICA (FIRMA Y SELLO) ──────────────────────────────────
+    const sigBoxY = Math.min(y, doc.page.height - 148);
+    const sigPath = resolveSafeUploadImage(data.doctor?.signatureUrl, '/uploads/signatures/', 'signatures');
+    const stampPath = resolveSafeUploadImage(data.doctor?.stampUrl, '/uploads/stamps/', 'stamps');
+
+    const centerBlockX = margin + contentW * 0.52;
+    const centerBlockW = contentW * 0.48;
+
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(7)
+      .fillColor('#64748B')
+      .text('REALIZÓ Y CERTIFICA:', centerBlockX, sigBoxY, { width: centerBlockW, align: 'center' });
+
+    if (sigPath) {
+      try {
+        doc.image(sigPath, centerBlockX + 24, sigBoxY + 11, { fit: [110, 42], align: 'center', valign: 'center' });
+      } catch {
+        // Ignorar si la imagen es incompatible
+      }
+    }
+    if (stampPath) {
+      try {
+        doc.image(stampPath, centerBlockX + centerBlockW - 88, sigBoxY + 10, { fit: [70, 44], align: 'center', valign: 'center' });
+      } catch {
+        // Ignorar si la imagen es incompatible
+      }
+    }
+
+    const lineY = sigBoxY + 56;
+    doc.strokeColor('#94A3B8').lineWidth(0.7).moveTo(centerBlockX + 20, lineY).lineTo(centerBlockX + centerBlockW - 20, lineY).stroke();
+
+    const docName = data.doctor?.user?.name?.toUpperCase() || 'MÉDICO CERTIFICADOR';
+    const credLine = [
+      data.doctor?.licenseId ? `C.P. ${data.doctor.licenseId}` : null,
+      data.doctor?.ssaRegistry ? `SSA ${data.doctor.ssaRegistry}` : null,
+    ]
+      .filter(Boolean)
+      .join('   ·   ');
+
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(8)
+      .fillColor('#0A2540')
+      .text(docName, centerBlockX, lineY + 4, { width: centerBlockW, align: 'center' });
+    if (credLine) {
+      doc
+        .font('Helvetica')
+        .fontSize(7.2)
+        .fillColor('#475569')
+        .text(credLine, centerBlockX, lineY + 14, { width: centerBlockW, align: 'center' });
+    }
+
+    // ─── PIE DE PÁGINA INSTITUCIONAL Y NORMATIVA ───────────────────────────────
+    const footerY = doc.page.height - 74;
+    doc.strokeColor('#E2E8F0').lineWidth(0.7).moveTo(margin, footerY).lineTo(margin + contentW, footerY).stroke();
+
+    const contactBits = [
+      data.clinicSettings?.address ? `Domicilio: ${data.clinicSettings.address}` : null,
+      data.clinicSettings?.phone ? `Tel: ${data.clinicSettings.phone}` : null,
+      data.clinicSettings?.email ? `Correo: ${data.clinicSettings.email}` : null,
+    ].filter(Boolean);
+
+    if (contactBits.length > 0) {
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(6.8)
+        .fillColor('#334155')
+        .text(contactBits.join('   |   '), margin, footerY + 5, { width: contentW, align: 'center' });
+    }
+
+    doc
+      .font('Helvetica')
+      .fontSize(6)
+      .fillColor('#64748B')
+      .text(
+        '* Estudio realizado según la NOM-011-STPS-2001: Condiciones de seguridad e higiene en los centros de trabajo donde se genere ruido.\n' +
+          '+ Calificación de umbrales de la audición en base a la Clasificación del BIAP (Bureau International d’Audio-Phonologie).',
+        margin,
+        footerY + 17,
+        { width: contentW, align: 'left' }
+      );
+
+    doc.end();
+  });
+};

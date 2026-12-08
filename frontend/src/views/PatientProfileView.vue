@@ -13,11 +13,14 @@ import {
   HeartPulse,
   Stethoscope,
   Clock,
-  ShieldCheck
+  ShieldCheck,
+  Ear,
+  FileDown,
 } from 'lucide-vue-next';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/card';
 import Button from '../components/ui/Button.vue';
 import api from '../services/api';
+import { useAudiometryStore } from '../stores/audiometries';
 
 interface ConsultationRecord {
   id: string;
@@ -41,14 +44,34 @@ interface ConsultationRecord {
   };
 }
 
+interface AudiometryRecord {
+  id: string;
+  studyDate: string;
+  otoscopyRight: string;
+  otoscopyLeft: string;
+  diagnosisRight?: string | null;
+  diagnosisLeft?: string | null;
+  recommendations?: string | null;
+  doctor?: {
+    user?: { name: string };
+  } | null;
+  device?: {
+    brand: string;
+    model: string;
+  } | null;
+}
+
 interface PatientDetail {
   id: string;
   firstName: string;
   lastName: string;
   email?: string | null;
   phone?: string | null;
+  gender?: string | null;
   dateOfBirth?: string | null;
   employeeNumber?: string | null;
+  workArea?: string | null;
+  jobTitle?: string | null;
   companyId: string;
   company?: {
     id: string;
@@ -57,82 +80,49 @@ interface PatientDetail {
   };
   createdAt: string;
   consultations: ConsultationRecord[];
+  audiometries?: AudiometryRecord[];
 }
 
 const route = useRoute();
 const router = useRouter();
+const audiometryStore = useAudiometryStore();
 const patientId = computed(() => route.params.id as string);
 
 const patient = ref<PatientDetail | null>(null);
 const isLoading = ref(true);
+const loadError = ref('');
+const downloadingId = ref<string | null>(null);
 
 const loadPatientData = async () => {
   isLoading.value = true;
+  loadError.value = '';
   try {
     const res = await api.get(`/patients/${patientId.value}`);
     if (res.data) {
       patient.value = res.data;
     }
   } catch {
-    // Datos de respaldo estructurados del paciente con historial de consultas
-    patient.value = {
-      id: patientId.value || 'p-1',
-      firstName: 'Fernanda',
-      lastName: 'Valenzuela Ríos',
-      email: 'fernanda.valenzuela@mcdonalds.com',
-      phone: '5551122334',
-      dateOfBirth: '1996-05-14T00:00:00.000Z',
-      employeeNumber: 'EMP-9932',
-      companyId: '01e4bb9c-90dc-410f-9980-f3ddd2e14c58',
-      company: {
-        id: '01e4bb9c-90dc-410f-9980-f3ddd2e14c58',
-        name: 'McDonalds',
-        taxId: 'MCD900101XYZ',
-      },
-      createdAt: '2026-08-10T12:00:00.000Z',
-      consultations: [
-        {
-          id: 'c-1',
-          consultationDate: '2026-08-26T14:30:00.000Z',
-          chiefComplaint: 'Molestia y entumecimiento en muñeca derecha tras jornadas de digitación continua',
-          diagnosisDescription: 'Síndrome del túnel carpía o leve',
-          treatmentPlan: 'Férula nocturna, pausas activas cada 2 horas y complejo B por 15 días.',
-          weight: 58.5,
-          height: 1.60,
-          bmi: 22.8,
-          bloodPressureSystolic: 115,
-          bloodPressureDiastolic: 75,
-          heartRate: 72,
-          status: 'COMPLETED',
-          doctor: {
-            id: 'doc-1',
-            licenseId: 'MED-987654',
-            user: { name: 'Dr. Yael Mendoza' },
-          },
-        },
-        {
-          id: 'c-2',
-          consultationDate: '2026-08-12T10:00:00.000Z',
-          chiefComplaint: 'Examen médico periódico de ingreso y somatometría ocupacional',
-          diagnosisDescription: 'Evaluación de control laboral satisfactoria',
-          treatmentPlan: 'Se autoriza aptitud para puesto administrativo en planta.',
-          weight: 59.0,
-          height: 1.60,
-          bmi: 23.0,
-          bloodPressureSystolic: 118,
-          bloodPressureDiastolic: 78,
-          heartRate: 70,
-          status: 'COMPLETED',
-          doctor: {
-            id: 'doc-1',
-            licenseId: 'MED-987654',
-            user: { name: 'Dr. Yael Mendoza' },
-          },
-        },
-      ],
-    };
+    patient.value = null;
+    loadError.value = 'No se pudo cargar el expediente del paciente.';
   } finally {
     isLoading.value = false;
+  }
+};
+
+const handleDownloadAudiometryPdf = async (study: AudiometryRecord) => {
+  downloadingId.value = study.id;
+  try {
+    await audiometryStore.downloadStudyPdf({
+      id: study.id,
+      studyDate: study.studyDate,
+      patient: patient.value
+        ? { employeeNumber: patient.value.employeeNumber, lastName: patient.value.lastName }
+        : undefined,
+    });
+  } catch {
+    alert('No se pudo descargar el PDF de la audiometría.');
+  } finally {
+    downloadingId.value = null;
   }
 };
 
@@ -295,6 +285,75 @@ const getBmiBadge = (bmi?: number) => {
         </CardContent>
       </Card>
     </div>
+
+    <!-- Historial de Audiometrías Ocupacionales -->
+    <Card class="border-border rounded-3xl bg-card shadow-sm overflow-hidden">
+      <CardHeader class="p-6 border-b border-border flex flex-row items-center justify-between">
+        <div>
+          <CardTitle class="text-lg font-bold text-foreground flex items-center gap-2">
+            <Ear class="w-5 h-5 text-mint-500" />
+            Estudios Audiométricos ({{ patient?.audiometries?.length ?? 0 }})
+          </CardTitle>
+          <CardDescription class="text-xs text-muted-foreground mt-0.5">
+            Evaluaciones auditivas ocupacionales NOM-011-STPS-2001 con reporte PDF oficial
+          </CardDescription>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          class="rounded-xl font-bold text-mint-600 border-mint-500/30 cursor-pointer"
+          @click="router.push('/audiometries')"
+        >
+          Ir a Audiometrías
+        </Button>
+      </CardHeader>
+      <CardContent class="p-0">
+        <div v-if="loadError" class="p-8 text-center text-rose-500 text-sm font-semibold">
+          {{ loadError }}
+        </div>
+        <div v-else-if="!patient?.audiometries || patient.audiometries.length === 0" class="p-8 text-center text-muted-foreground text-sm">
+          No hay estudios audiométricos registrados aún para este trabajador.
+        </div>
+        <div v-else class="divide-y divide-border">
+          <div
+            v-for="study in patient.audiometries"
+            :key="study.id"
+            class="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/40 transition-colors"
+          >
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="font-extrabold text-foreground">
+                  {{ new Date(study.studyDate).toLocaleDateString('es-MX', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) }}
+                </span>
+                <span v-if="study.device" class="px-2 py-0.5 rounded-lg bg-muted border border-border text-muted-foreground font-semibold">
+                  {{ study.device.brand }} {{ study.device.model }}
+                </span>
+                <span v-if="study.doctor?.user?.name" class="text-muted-foreground">
+                  · {{ study.doctor.user.name }}
+                </span>
+              </div>
+              <div class="text-xs text-foreground">
+                <strong>OD:</strong> {{ study.diagnosisRight || 'Sin diagnóstico' }} ·
+                <strong>OI:</strong> {{ study.diagnosisLeft || 'Sin diagnóstico' }}
+              </div>
+              <p v-if="study.recommendations" class="text-xs text-muted-foreground">
+                {{ study.recommendations }}
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              class="rounded-xl font-bold gap-1.5 shrink-0 cursor-pointer"
+              :disabled="downloadingId === study.id"
+              @click="handleDownloadAudiometryPdf(study)"
+            >
+              <FileDown class="w-4 h-4 text-mint-600" />
+              {{ downloadingId === study.id ? 'Generando...' : 'Descargar PDF' }}
+            </Button>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
 
     <!-- Historial Clínico de Consultas -->
     <Card class="border-border rounded-3xl bg-card shadow-sm overflow-hidden">

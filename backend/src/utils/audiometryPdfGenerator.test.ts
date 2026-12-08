@@ -69,4 +69,6 @@ test('Genera un PDF válido con audiogramas vectoriales OD/OI sin errores', asyn
   assert.ok(Buffer.isBuffer(buffer));
   assert.ok(buffer.length > 3000, `PDF demasiado pequeño: ${buffer.length} bytes`);
   assert.equal(buffer.subarray(0, 5).toString('ascii'), '%PDF-');
+  const pages = (buffer.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length;
+  assert.equal(pages, 1, `Se esperaba 1 página y se generaron ${pages}`);
 });

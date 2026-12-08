@@ -482,6 +482,9 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     }
 
     // ─── PIE DE PÁGINA INSTITUCIONAL Y NORMATIVA ───────────────────────────────
+    const prevBottomMargin = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+
     doc.strokeColor('#E2E8F0').lineWidth(0.7).moveTo(margin, footerY).lineTo(margin + contentW, footerY).stroke();
 
     const contactBits = [
@@ -509,6 +512,8 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
         footerY + 16,
         { width: contentW, align: 'left' }
       );
+
+    doc.page.margins.bottom = prevBottomMargin;
 
     doc.end();
   });

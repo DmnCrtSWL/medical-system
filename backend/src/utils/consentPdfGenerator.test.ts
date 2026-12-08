@@ -27,4 +27,6 @@ test('Genera un PDF válido de consentimiento informado', async () => {
   assert.ok(Buffer.isBuffer(buffer));
   assert.ok(buffer.length > 2000);
   assert.equal(buffer.subarray(0, 5).toString('ascii'), '%PDF-');
+  const pages = (buffer.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length;
+  assert.equal(pages, 1, `Se esperaba 1 página y se generaron ${pages}`);
 });

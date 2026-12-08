@@ -215,6 +215,9 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
       );
 
     // Pie de página
+    const prevBottomMargin = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+
     doc.strokeColor('#E2E8F0').lineWidth(0.7).moveTo(margin, footerY).lineTo(margin + contentW, footerY).stroke();
 
     const contactBits = [
@@ -228,8 +231,10 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
         .font('Helvetica')
         .fontSize(7.5)
         .fillColor('#475569')
-        .text(contactBits.join('   |   '), margin, footerY + 8, { width: contentW, align: 'center' });
+        .text(contactBits.join('   |   '), margin, footerY + 8, { width: contentW, align: 'center', lineBreak: false, ellipsis: true });
     }
+
+    doc.page.margins.bottom = prevBottomMargin;
 
     doc.end();
   });

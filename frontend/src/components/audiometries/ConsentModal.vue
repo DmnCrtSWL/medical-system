@@ -95,7 +95,8 @@ const downloadPdf = async () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `consentimiento-${props.study?.patient.employeeNumber || id.slice(0, 8)}.pdf`;
+    const safeTag = (props.study?.patient.employeeNumber || id.slice(0, 8)).replace(/[^a-zA-Z0-9_-]/g, '_');
+    link.download = `consentimiento-${safeTag}.pdf`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

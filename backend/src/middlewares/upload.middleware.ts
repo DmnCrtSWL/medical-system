@@ -23,6 +23,8 @@ const MIME_TO_EXT: Record<string, string> = {
 
 const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
 const IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
+const SIGNATURE_MIMES = ['image/jpeg', 'image/png'];
+const SIGNATURE_EXTS = ['.jpg', '.jpeg', '.png'];
 const LICENSE_MIMES = ['application/pdf', ...IMAGE_MIMES];
 const LICENSE_EXTS = ['.pdf', ...IMAGE_EXTS];
 
@@ -82,10 +84,10 @@ const doctorAssetsFileFilter = (
   const ext = path.extname(file.originalname).toLowerCase();
 
   if (file.fieldname === 'signatureFile' || file.fieldname === 'stampFile') {
-    if (IMAGE_MIMES.includes(file.mimetype) && IMAGE_EXTS.includes(ext)) {
+    if (SIGNATURE_MIMES.includes(file.mimetype) && SIGNATURE_EXTS.includes(ext)) {
       cb(null, true);
     } else {
-      cb(new Error('La firma y el sello digital deben ser imágenes (PNG, JPEG o WEBP).'));
+      cb(new Error('La firma y el sello digital deben ser imágenes PNG o JPEG (compatibles con PDF).'));
     }
     return;
   }

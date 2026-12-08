@@ -275,9 +275,9 @@ const handleAssetImageChange = (event: Event, kind: 'signature' | 'stamp') => {
   if (!input.files || input.files.length === 0) return;
 
   const file = input.files[0];
-  const validTypes = ['image/png', 'image/jpeg', 'image/webp'];
+  const validTypes = ['image/png', 'image/jpeg'];
   if (!validTypes.includes(file.type)) {
-    formError.value = 'La firma y el sello deben ser imágenes PNG, JPG o WEBP.';
+    formError.value = 'La firma y el sello deben ser imágenes PNG o JPG (compatibles con PDF).';
     input.value = '';
     return;
   }
@@ -759,7 +759,7 @@ const getFileUrl = (url: string | null | undefined) => {
                 <input
                   ref="signatureInputRef"
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/png,image/jpeg"
                   class="hidden"
                   @change="(e) => handleAssetImageChange(e, 'signature')"
                 />
@@ -796,7 +796,7 @@ const getFileUrl = (url: string | null | undefined) => {
                 <input
                   ref="stampInputRef"
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/png,image/jpeg"
                   class="hidden"
                   @change="(e) => handleAssetImageChange(e, 'stamp')"
                 />

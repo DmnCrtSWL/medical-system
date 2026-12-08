@@ -29,14 +29,16 @@ export interface ConsentPdfData {
   } | null;
 }
 
+const APP_TIMEZONE = process.env.APP_TIMEZONE || 'America/Mexico_City';
+
 const formatEsDateTime = (dt: Date): string =>
   dt.toLocaleDateString('es-MX', {
     year: 'numeric',
-    month: 'long',
+    month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-    timeZone: 'UTC',
+    timeZone: APP_TIMEZONE,
   });
 
 const computeAge = (dob?: Date | null, refDate: Date = new Date()): string => {
@@ -101,7 +103,7 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
     const fullName = `${data.patient.firstName} ${data.patient.lastName}`.trim().toUpperCase();
     const ageLabel = computeAge(data.patient.dateOfBirth, data.signedAt);
 
-    doc.roundedRect(margin, y, contentW, 74, 8).fillAndStroke('#F8FAFC', '#CBD5E1');
+    doc.roundedRect(margin, y, contentW, 82, 8).fillAndStroke('#F8FAFC', '#CBD5E1');
     doc
       .font('Helvetica-Bold')
       .fontSize(8)
@@ -109,21 +111,29 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
       .text('DATOS DEL TRABAJADOR', margin + 14, y + 10);
 
     const writeField = (label: string, val: string, fx: number, fy: number, w: number) => {
-      doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#475569').text(`${label}: `, fx, fy, {
-        continued: true,
-        width: w,
-      });
-      doc.font('Helvetica').fillColor('#0F172A').text(val || '—');
+      const prefix = `${label}: `;
+      doc.font('Helvetica-Bold').fontSize(8);
+      const labelW = doc.widthOfString(prefix);
+      doc.fillColor('#475569').text(prefix, fx, fy, { lineBreak: false });
+      doc
+        .font('Helvetica')
+        .fillColor('#0F172A')
+        .text(val || '—', fx + labelW, fy, {
+          width: Math.max(20, w - labelW),
+          height: 12,
+          ellipsis: true,
+          lineBreak: false,
+        });
     };
 
-    writeField('NOMBRE COMPLETO', fullName, margin + 14, y + 26, contentW * 0.58);
-    writeField('EDAD', ageLabel, margin + contentW * 0.64, y + 26, contentW * 0.32);
-    writeField('EMPRESA', data.company.name.toUpperCase(), margin + 14, y + 42, contentW * 0.58);
-    writeField('NO. EMPLEADO', data.patient.employeeNumber || '—', margin + contentW * 0.64, y + 42, contentW * 0.32);
-    writeField('ÁREA DE TRABAJO', data.patient.workArea || '—', margin + 14, y + 57, contentW * 0.58);
-    writeField('FECHA DE FIRMA', formatEsDateTime(data.signedAt), margin + contentW * 0.64, y + 57, contentW * 0.32);
+    writeField('NOMBRE COMPLETO', fullName, margin + 14, y + 26, contentW * 0.56);
+    writeField('EDAD', ageLabel, margin + contentW * 0.60, y + 26, contentW * 0.37);
+    writeField('EMPRESA', data.company.name.toUpperCase(), margin + 14, y + 43, contentW * 0.56);
+    writeField('NO. EMPLEADO', data.patient.employeeNumber || '—', margin + contentW * 0.60, y + 43, contentW * 0.37);
+    writeField('ÁREA DE TRABAJO', data.patient.workArea || '—', margin + 14, y + 60, contentW * 0.56);
+    writeField('FECHA', formatEsDateTime(data.signedAt), margin + contentW * 0.60, y + 60, contentW * 0.37);
 
-    y += 96;
+    y += 102;
 
     // Texto legal de consentimiento
     doc
@@ -143,7 +153,13 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
         lineGap: 4,
       });
 
-    y = doc.y + 44;
+    y = doc.y + 32;
+
+    const footerY = doc.page.height - 64;
+    if (y + 160 > footerY - 10) {
+      doc.addPage();
+      y = margin;
+    }
 
     // Bloque de firma digital
     const sigBoxW = 280;
@@ -188,13 +204,17 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
       .font('Helvetica')
       .fontSize(7)
       .fillColor('#64748B')
-      .text(`Folio de consentimiento: ${data.id} · Registrado el ${formatEsDateTime(data.signedAt)} UTC`, margin, y + 36, {
-        width: contentW,
-        align: 'center',
-      });
+      .text(
+        `Folio de consentimiento: ${data.id} · Registrado el ${formatEsDateTime(data.signedAt)} (${APP_TIMEZONE})`,
+        margin,
+        y + 36,
+        {
+          width: contentW,
+          align: 'center',
+        }
+      );
 
     // Pie de página
-    const footerY = doc.page.height - 64;
     doc.strokeColor('#E2E8F0').lineWidth(0.7).moveTo(margin, footerY).lineTo(margin + contentW, footerY).stroke();
 
     const contactBits = [

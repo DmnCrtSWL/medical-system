@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   ArrowLeft,
@@ -127,6 +127,10 @@ const handleDownloadAudiometryPdf = async (study: AudiometryRecord) => {
 };
 
 onMounted(() => {
+  loadPatientData();
+});
+
+watch(patientId, () => {
   loadPatientData();
 });
 

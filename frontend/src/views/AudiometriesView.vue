@@ -98,19 +98,19 @@ const filteredStudies = computed(() => {
       (s.patient.employeeNumber && s.patient.employeeNumber.toLowerCase().includes(q)) ||
       (s.patient.workArea && s.patient.workArea.toLowerCase().includes(q)) ||
       s.company.name.toLowerCase().includes(q);
-    const combinedDiag = `${s.diagnosisRight || ''} ${s.diagnosisLeft || ''}`.toLowerCase();
+    const dRight = (s.diagnosisRight || '').toLowerCase();
+    const dLeft = (s.diagnosisLeft || '').toLowerCase();
+    const isMild = (d: string) => d.includes('leve');
+    const isModerateOnly = (d: string) => d.includes('moderada') && !d.includes('moderadamente grave');
+    const isSevereOrHigher = (d: string) =>
+      d.includes('moderadamente grave') || d.includes('severa') || d.includes('grave') || d.includes('profunda');
+
     const matchesDiag =
       diag === 'ALL' ||
-      (diag === 'NORMOACUSIA' &&
-        combinedDiag.includes('normoacusia') &&
-        !combinedDiag.includes('hipoacusia')) ||
-      (diag === 'LEVE' && combinedDiag.includes('leve')) ||
-      (diag === 'MODERADA' && combinedDiag.includes('moderada') && !combinedDiag.includes('moderadamente grave')) ||
-      (diag === 'SEVERA' &&
-        (combinedDiag.includes('moderadamente grave') ||
-          combinedDiag.includes('severa') ||
-          combinedDiag.includes('grave') ||
-          combinedDiag.includes('profunda')));
+      (diag === 'NORMOACUSIA' && dRight.includes('normoacusia') && dLeft.includes('normoacusia')) ||
+      (diag === 'LEVE' && (isMild(dRight) || isMild(dLeft))) ||
+      (diag === 'MODERADA' && (isModerateOnly(dRight) || isModerateOnly(dLeft))) ||
+      (diag === 'SEVERA' && (isSevereOrHigher(dRight) || isSevereOrHigher(dLeft)));
     return matchesCompany && matchesSearch && matchesDiag;
   });
 });
@@ -166,7 +166,8 @@ const handleDownloadConsentPdf = async (study: AudiometryStudy) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `consentimiento-${study.patient.employeeNumber || consentId.slice(0, 8)}.pdf`;
+    const safeTag = (study.patient.employeeNumber || consentId.slice(0, 8)).replace(/[^a-zA-Z0-9_-]/g, '_');
+    link.download = `consentimiento-${safeTag}.pdf`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

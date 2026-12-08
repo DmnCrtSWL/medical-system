@@ -131,31 +131,32 @@ export const createConsent = async (req: Request, res: Response): Promise<void> 
     }
 
     const clinicSettings = await prisma.clinicSettings.findUnique({ where: { id: 'default' } });
-    const effectiveText =
+    const rawText =
       typeof consentText === 'string' && consentText.trim()
         ? consentText.trim()
         : clinicSettings?.consentTemplate?.trim() || DEFAULT_CONSENT_TEMPLATE;
 
+    if (rawText.length > 6000) {
+      safeUnlinkConsent(savedSignatureUrl);
+      res.status(400).json({ message: 'El texto del consentimiento excede el máximo permitido de 6000 caracteres.' });
+      return;
+    }
+
+    const effectiveText = rawText;
+
     let oldSignatureToDelete: string | null = null;
 
     const consent = linkedStudyId
-      ? await (async () => {
-          const existingForStudy = await prisma.informedConsent.findUnique({
+      ? await prisma.$transaction(async (tx) => {
+          const existingForStudy = await tx.informedConsent.findUnique({
             where: { audiometryStudyId: linkedStudyId },
+            select: { signatureUrl: true },
           });
-          if (existingForStudy) {
-            oldSignatureToDelete = existingForStudy.signatureUrl;
-            return prisma.informedConsent.update({
-              where: { id: existingForStudy.id },
-              data: {
-                consentText: effectiveText,
-                signatureUrl: savedSignatureUrl,
-                signedAt: new Date(),
-              },
-            });
-          }
-          return prisma.informedConsent.create({
-            data: {
+          oldSignatureToDelete = existingForStudy?.signatureUrl ?? null;
+
+          return tx.informedConsent.upsert({
+            where: { audiometryStudyId: linkedStudyId },
+            create: {
               patientId: patient.id,
               companyId: patient.companyId,
               audiometryStudyId: linkedStudyId,
@@ -163,8 +164,13 @@ export const createConsent = async (req: Request, res: Response): Promise<void> 
               signatureUrl: savedSignatureUrl,
               signedAt: new Date(),
             },
+            update: {
+              consentText: effectiveText,
+              signatureUrl: savedSignatureUrl,
+              signedAt: new Date(),
+            },
           });
-        })()
+        })
       : await prisma.informedConsent.create({
           data: {
             patientId: patient.id,

@@ -121,17 +121,27 @@ const selectedPatient = computed(
 
 const filteredPatients = computed(() => {
   const q = patientSearch.value.trim().toLowerCase();
-  if (!q) return companyPatients.value.slice(0, 60);
-  return companyPatients.value
-    .filter((p) => {
-      const full = `${p.firstName} ${p.lastName}`.toLowerCase();
-      return (
-        full.includes(q) ||
-        (p.employeeNumber && p.employeeNumber.toLowerCase().includes(q)) ||
-        (p.workArea && p.workArea.toLowerCase().includes(q))
-      );
-    })
-    .slice(0, 60);
+  const matches = !q
+    ? companyPatients.value
+    : companyPatients.value.filter((p) => {
+        const full = `${p.firstName} ${p.lastName}`.toLowerCase();
+        return (
+          full.includes(q) ||
+          (p.employeeNumber && p.employeeNumber.toLowerCase().includes(q)) ||
+          (p.workArea && p.workArea.toLowerCase().includes(q))
+        );
+      });
+  const sliced = matches.slice(0, 60);
+  if (selectedPatientId.value && !sliced.some((p) => p.id === selectedPatientId.value)) {
+    const current = companyPatients.value.find((p) => p.id === selectedPatientId.value);
+    if (current) return [current, ...sliced];
+  }
+  return sliced;
+});
+
+const hasMorePatients = computed(() => {
+  const q = patientSearch.value.trim();
+  return !q && companyPatients.value.length > 60;
 });
 
 const computeAge = (dob?: string | null): string => {
@@ -168,7 +178,9 @@ const formattedOrlPreview = computed(() => {
   if (epp.earmuffs) parts.push('Uso de Orejeras en área laboral');
   if (epp.cotton) parts.push('Uso de algodón en área laboral');
   if (epp.earplugs) parts.push('Uso de tapones en área laboral');
-  if (epp.otherEpp) parts.push('Uso de otros medios de protección auditiva');
+  if (epp.otherEpp) {
+    parts.push('Uso de otros medios de protección auditiva (distintos a orejeras, algodón o tapones)');
+  }
   if (symptoms.asymptomatic) parts.push('Sin síntomas otorrinolaringológicos');
   if (symptoms.tinnitus) parts.push('Acúfenos');
   if (symptoms.hearingLoss) parts.push('Hipoacusia');
@@ -237,9 +249,14 @@ const hydrateForm = async () => {
     diagnosisRight.value = s.diagnosisRight || '';
     diagnosisLeft.value = s.diagnosisLeft || '';
     recommendations.value = s.recommendations || '';
-    isManuallyEdited.value = Boolean(
-      s.diagnosisRight || s.diagnosisLeft || s.descriptionRight || s.descriptionLeft || s.recommendations
-    );
+    const expected = evaluateAudiometry(s.thresholdsRight, s.thresholdsLeft);
+    const hasCustomDiff =
+      (Boolean(s.diagnosisRight) && s.diagnosisRight !== expected.right.diagnosis) ||
+      (Boolean(s.diagnosisLeft) && s.diagnosisLeft !== expected.left.diagnosis) ||
+      (Boolean(s.descriptionRight) && s.descriptionRight !== expected.right.description) ||
+      (Boolean(s.descriptionLeft) && s.descriptionLeft !== expected.left.description) ||
+      (Boolean(s.recommendations) && s.recommendations !== expected.recommendations);
+    isManuallyEdited.value = hasCustomDiff;
   } else {
     companyId.value = props.companies[0]?.id || '';
     selectedPatientId.value = '';
@@ -404,6 +421,9 @@ const handleSave = async () => {
                   {{ p.employeeNumber ? `[${p.employeeNumber}] ` : '' }}{{ p.firstName }} {{ p.lastName }}
                 </option>
               </select>
+              <p v-if="hasMorePatients" class="text-[11px] text-amber-600 dark:text-amber-300 mt-1 font-semibold">
+                Mostrando 60 de {{ companyPatients.length }} empleados. Usa el buscador para filtrar.
+              </p>
             </div>
           </div>
 
@@ -659,13 +679,21 @@ const handleSave = async () => {
               <Sparkles class="w-4 h-4 text-mint-600" />
               <span>5. Interpretación, Diagnóstico y Recomendaciones (BIAP / NOM-011)</span>
             </div>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-mint-500/10 text-mint-700 dark:text-mint-300 hover:bg-mint-500/20 cursor-pointer transition-colors"
-              @click="applyAutoEvaluation"
-            >
-              <RotateCcw class="w-3.5 h-3.5" /> Recalcular automático
-            </button>
+            <div class="flex items-center gap-2">
+              <span
+                v-if="isManuallyEdited"
+                class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
+              >
+                Edición manual activa (recálculo automático pausado)
+              </span>
+              <button
+                type="button"
+                class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-mint-500/10 text-mint-700 dark:text-mint-300 hover:bg-mint-500/20 cursor-pointer transition-colors"
+                @click="applyAutoEvaluation"
+              >
+                <RotateCcw class="w-3.5 h-3.5" /> Recalcular automático
+              </button>
+            </div>
           </div>
 
           <div

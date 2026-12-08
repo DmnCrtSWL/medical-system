@@ -146,7 +146,8 @@ export const getAudiometries = async (req: Request, res: Response): Promise<void
         if (!Number.isNaN(dt.getTime())) where.studyDate.gte = dt;
       }
       if (to && typeof to === 'string') {
-        const dt = new Date(to);
+        const normalizedTo = /^\d{4}-\d{2}-\d{2}$/.test(to.trim()) ? `${to.trim()}T23:59:59.999Z` : to;
+        const dt = new Date(normalizedTo);
         if (!Number.isNaN(dt.getTime())) where.studyDate.lte = dt;
       }
     }
@@ -299,31 +300,31 @@ export const createAudiometry = async (req: Request, res: Response): Promise<voi
         thresholdsLeft: cleanLeft as unknown as Prisma.InputJsonValue,
         descriptionRight:
           typeof descriptionRight === 'string' && descriptionRight.trim()
-            ? descriptionRight.trim()
+            ? descriptionRight.trim().slice(0, 2000)
             : autoEval.right.measuredCount > 0
               ? autoEval.right.description
               : null,
         descriptionLeft:
           typeof descriptionLeft === 'string' && descriptionLeft.trim()
-            ? descriptionLeft.trim()
+            ? descriptionLeft.trim().slice(0, 2000)
             : autoEval.left.measuredCount > 0
               ? autoEval.left.description
               : null,
         diagnosisRight:
           typeof diagnosisRight === 'string' && diagnosisRight.trim()
-            ? diagnosisRight.trim()
+            ? diagnosisRight.trim().slice(0, 500)
             : autoEval.right.measuredCount > 0
               ? autoEval.right.diagnosis
               : null,
         diagnosisLeft:
           typeof diagnosisLeft === 'string' && diagnosisLeft.trim()
-            ? diagnosisLeft.trim()
+            ? diagnosisLeft.trim().slice(0, 500)
             : autoEval.left.measuredCount > 0
               ? autoEval.left.diagnosis
               : null,
         recommendations:
           typeof recommendations === 'string' && recommendations.trim()
-            ? recommendations.trim()
+            ? recommendations.trim().slice(0, 2000)
             : autoEval.right.measuredCount > 0 || autoEval.left.measuredCount > 0
               ? autoEval.recommendations
               : null,
@@ -426,31 +427,31 @@ export const updateAudiometry = async (req: Request, res: Response): Promise<voi
         descriptionRight:
           descriptionRight !== undefined
             ? typeof descriptionRight === 'string'
-              ? descriptionRight.trim() || null
+              ? descriptionRight.trim().slice(0, 2000) || null
               : null
             : existing.descriptionRight,
         descriptionLeft:
           descriptionLeft !== undefined
             ? typeof descriptionLeft === 'string'
-              ? descriptionLeft.trim() || null
+              ? descriptionLeft.trim().slice(0, 2000) || null
               : null
             : existing.descriptionLeft,
         diagnosisRight:
           diagnosisRight !== undefined
             ? typeof diagnosisRight === 'string'
-              ? diagnosisRight.trim() || null
+              ? diagnosisRight.trim().slice(0, 500) || null
               : null
             : existing.diagnosisRight,
         diagnosisLeft:
           diagnosisLeft !== undefined
             ? typeof diagnosisLeft === 'string'
-              ? diagnosisLeft.trim() || null
+              ? diagnosisLeft.trim().slice(0, 500) || null
               : null
             : existing.diagnosisLeft,
         recommendations:
           recommendations !== undefined
             ? typeof recommendations === 'string'
-              ? recommendations.trim() || null
+              ? recommendations.trim().slice(0, 2000) || null
               : null
             : existing.recommendations,
       },

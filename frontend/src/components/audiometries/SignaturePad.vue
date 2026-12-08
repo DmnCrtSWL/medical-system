@@ -10,19 +10,23 @@ const canvasRef = ref<HTMLCanvasElement | null>(null);
 const isDrawing = ref(false);
 const hasInk = ref(false);
 let ctx: CanvasRenderingContext2D | null = null;
+let logicalWidth = 300;
+let logicalHeight = 176;
 
 const setupCanvas = () => {
   const canvas = canvasRef.value;
   if (!canvas) return;
   const rect = canvas.getBoundingClientRect();
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.max(300, Math.floor(rect.width * dpr));
-  canvas.height = Math.max(150, Math.floor(rect.height * dpr));
+  logicalWidth = Math.max(300, Math.round(rect.width || 300));
+  logicalHeight = Math.max(150, Math.round(rect.height || 176));
+  canvas.width = Math.floor(logicalWidth * dpr);
+  canvas.height = Math.floor(logicalHeight * dpr);
   ctx = canvas.getContext('2d');
   if (!ctx) return;
-  ctx.scale(dpr, dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, rect.width, rect.height);
+  ctx.fillRect(0, 0, logicalWidth, logicalHeight);
   ctx.strokeStyle = '#0A2540';
   ctx.lineWidth = 2.4;
   ctx.lineCap = 'round';
@@ -48,9 +52,11 @@ const getRelativePoint = (event: PointerEvent) => {
   const canvas = canvasRef.value;
   if (!canvas) return { x: 0, y: 0 };
   const rect = canvas.getBoundingClientRect();
+  const scaleX = rect.width > 0 ? logicalWidth / rect.width : 1;
+  const scaleY = rect.height > 0 ? logicalHeight / rect.height : 1;
   return {
-    x: event.clientX - rect.left,
-    y: event.clientY - rect.top,
+    x: (event.clientX - rect.left) * scaleX,
+    y: (event.clientY - rect.top) * scaleY,
   };
 };
 

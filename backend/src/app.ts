@@ -11,6 +11,10 @@ import contractRoutes from './routes/contract.routes';
 import financeRoutes from './routes/finance.routes';
 import consultationRoutes from './routes/consultation.routes';
 import userRoutes from './routes/user.routes';
+import patientRoutes from './routes/patient.routes';
+import audiometryDeviceRoutes from './routes/audiometryDevice.routes';
+import clinicSettingsRoutes from './routes/clinicSettings.routes';
+import multer from 'multer';
 import { logger, morganStream } from './utils/logger';
 
 dotenv.config();
@@ -35,8 +39,16 @@ app.use(
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Servir archivos estáticos subidos (comprobantes/testigos de cédula)
-app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+// Servir archivos estáticos subidos con cabeceras defensivas contra ejecución de scripts
+app.use(
+  '/uploads',
+  express.static(path.join(__dirname, '../uploads'), {
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', 'sandbox');
+    },
+  })
+);
 
 // Enrutadores Principales
 app.use('/api/auth', authRoutes);
@@ -46,6 +58,9 @@ app.use('/api/doctors', doctorRoutes);
 app.use('/api/contracts', contractRoutes);
 app.use('/api/finance', financeRoutes);
 app.use('/api/consultations', consultationRoutes);
+app.use('/api/patients', patientRoutes);
+app.use('/api/audiometry-devices', audiometryDeviceRoutes);
+app.use('/api/clinic-settings', clinicSettingsRoutes);
 
 // Endpoint de Salud / Prueba
 app.get('/api/health', (_req: Request, res: Response) => {
@@ -58,6 +73,16 @@ app.get('/api/health', (_req: Request, res: Response) => {
 
 // Middleware Global de Manejo y Registro de Errores
 app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof multer.MulterError) {
+    res.status(400).json({ message: `Error al subir archivo: ${err.message}` });
+    return;
+  }
+
+  if (err.message && (err.message.includes('Formato no soportado') || err.message.includes('deben ser imágenes'))) {
+    res.status(400).json({ message: err.message });
+    return;
+  }
+
   logger.error(`Error no controlado en ${req.method} ${req.url}: ${err.message}`, {
     stack: err.stack,
     url: req.url,

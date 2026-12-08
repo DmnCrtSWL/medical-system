@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   ClipboardList,
   Search,
+  FileDown,
 } from 'lucide-vue-next';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/card';
 import Button from '../components/ui/Button.vue';
@@ -44,6 +45,8 @@ const showStudyModal = ref(false);
 const editingStudy = ref<AudiometryStudy | null>(null);
 const studySearch = ref('');
 const studyCompanyFilter = ref('ALL');
+const studyDiagnosisFilter = ref('ALL');
+const downloadingPdfId = ref<string | null>(null);
 const showDeviceModal = ref(false);
 const editingDeviceId = ref<string | null>(null);
 const bannerMessage = ref('');
@@ -77,6 +80,7 @@ const canCaptureStudies = computed(() => {
 
 const filteredStudies = computed(() => {
   const q = studySearch.value.trim().toLowerCase();
+  const diag = studyDiagnosisFilter.value;
   return audiometryStore.studies.filter((s) => {
     const matchesCompany =
       studyCompanyFilter.value === 'ALL' || s.companyId === studyCompanyFilter.value;
@@ -87,9 +91,33 @@ const filteredStudies = computed(() => {
       (s.patient.employeeNumber && s.patient.employeeNumber.toLowerCase().includes(q)) ||
       (s.patient.workArea && s.patient.workArea.toLowerCase().includes(q)) ||
       s.company.name.toLowerCase().includes(q);
-    return matchesCompany && matchesSearch;
+    const combinedDiag = `${s.diagnosisRight || ''} ${s.diagnosisLeft || ''}`.toLowerCase();
+    const matchesDiag =
+      diag === 'ALL' ||
+      (diag === 'NORMOACUSIA' &&
+        combinedDiag.includes('normoacusia') &&
+        !combinedDiag.includes('hipoacusia')) ||
+      (diag === 'LEVE' && combinedDiag.includes('leve')) ||
+      (diag === 'MODERADA' && combinedDiag.includes('moderada') && !combinedDiag.includes('moderadamente grave')) ||
+      (diag === 'SEVERA' &&
+        (combinedDiag.includes('moderadamente grave') ||
+          combinedDiag.includes('severa') ||
+          combinedDiag.includes('grave') ||
+          combinedDiag.includes('profunda')));
+    return matchesCompany && matchesSearch && matchesDiag;
   });
 });
+
+const handleDownloadPdf = async (study: AudiometryStudy) => {
+  downloadingPdfId.value = study.id;
+  try {
+    await audiometryStore.downloadStudyPdf(study);
+  } catch {
+    alert('No se pudo generar el PDF del estudio audiométrico.');
+  } finally {
+    downloadingPdfId.value = null;
+  }
+};
 
 const openNewStudy = () => {
   editingStudy.value = null;
@@ -405,20 +433,32 @@ const calibrationLabel = (device: AudiometryDevice) => {
 
     <!-- TAB 0: Listado de Estudios -->
     <Card v-if="activeTab === 'studies'" class="border-border shadow-sm bg-card rounded-2xl overflow-hidden">
-      <CardHeader class="p-5 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="relative w-full sm:w-80">
+      <CardHeader class="p-5 border-b border-border flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="relative w-full md:w-80">
           <Search class="w-4 h-4 text-slate-400 absolute left-3 top-3" />
           <Input v-model="studySearch" placeholder="Buscar por empleado, ficha o área..." class="pl-9 rounded-xl" />
         </div>
-        <select
-          v-model="studyCompanyFilter"
-          class="bg-muted dark:bg-card border border-border rounded-xl px-3 py-2 text-sm font-semibold text-foreground"
-        >
-          <option value="ALL">Todas las Empresas</option>
-          <option v-for="comp in companyStore.companies" :key="comp.id" :value="comp.id">
-            {{ comp.name }}
-          </option>
-        </select>
+        <div class="flex flex-wrap items-center gap-2">
+          <select
+            v-model="studyCompanyFilter"
+            class="bg-muted dark:bg-card border border-border rounded-xl px-3 py-2 text-sm font-semibold text-foreground"
+          >
+            <option value="ALL">Todas las Empresas</option>
+            <option v-for="comp in companyStore.companies" :key="comp.id" :value="comp.id">
+              {{ comp.name }}
+            </option>
+          </select>
+          <select
+            v-model="studyDiagnosisFilter"
+            class="bg-muted dark:bg-card border border-border rounded-xl px-3 py-2 text-sm font-semibold text-foreground"
+          >
+            <option value="ALL">Todos los Diagnósticos</option>
+            <option value="NORMOACUSIA">Normoacusia Bilateral</option>
+            <option value="LEVE">Hipoacusia Leve</option>
+            <option value="MODERADA">Hipoacusia Moderada</option>
+            <option value="SEVERA">Moderadamente Grave / Severa / Profunda</option>
+          </select>
+        </div>
       </CardHeader>
       <CardContent class="p-0">
         <div v-if="audiometryStore.isLoading" class="p-12 text-center text-sm text-muted-foreground">
@@ -466,6 +506,17 @@ const calibrationLabel = (device: AudiometryDevice) => {
                 <td class="py-3.5 px-5 text-xs whitespace-nowrap">{{ formatDate(study.studyDate) }}</td>
                 <td class="py-3.5 px-5 text-right whitespace-nowrap">
                   <div class="flex items-center justify-end gap-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      class="rounded-xl text-xs font-bold text-navy-900 dark:text-mint-300 border-border hover:bg-muted gap-1 cursor-pointer"
+                      :disabled="downloadingPdfId === study.id"
+                      title="Descargar Reporte PDF Oficial"
+                      @click="handleDownloadPdf(study)"
+                    >
+                      <FileDown class="w-3.5 h-3.5 text-mint-600" />
+                      {{ downloadingPdfId === study.id ? '...' : 'PDF' }}
+                    </Button>
                     <Button
                       v-if="canCaptureStudies"
                       variant="ghost"

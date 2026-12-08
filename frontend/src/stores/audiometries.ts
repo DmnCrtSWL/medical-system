@@ -218,6 +218,22 @@ export const useAudiometryStore = defineStore('audiometries', () => {
     }
   };
 
+  const downloadStudyPdf = async (study: Pick<AudiometryStudy, 'id' | 'studyDate'> & { patient?: { employeeNumber?: string | null; lastName?: string } }) => {
+    const response = await api.get(`/audiometries/${study.id}/pdf`, {
+      responseType: 'blob',
+    });
+    const blob = new Blob([response.data], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const tag = (study.patient?.employeeNumber || study.patient?.lastName || study.id.slice(0, 8)).replace(/[^a-zA-Z0-9_-]/g, '_');
+    link.href = url;
+    link.download = `audiometria-${tag}-${study.studyDate.slice(0, 10)}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return {
     studies,
     isLoading,
@@ -226,5 +242,6 @@ export const useAudiometryStore = defineStore('audiometries', () => {
     createStudy,
     updateStudy,
     deleteStudy,
+    downloadStudyPdf,
   };
 });

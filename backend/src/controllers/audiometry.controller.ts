@@ -6,6 +6,7 @@ import {
   sanitizeQuestionnaire,
 } from '../utils/audiometryQuestionnaire';
 import { evaluateAudiometry } from '../services/audiometryEngine.service';
+import { generateAudiometryPdfBuffer } from '../utils/audiometryPdfGenerator';
 
 export const AUDIOMETRY_FREQUENCIES = [250, 500, 750, 1000, 1500, 2000, 3000, 4000, 6000, 8000] as const;
 
@@ -477,6 +478,61 @@ export const evaluateAudiometryThresholds = async (req: Request, res: Response):
     const message = error instanceof Error ? error.message : 'Error al evaluar umbrales audiométricos';
     console.error('Error evaluating audiometry thresholds:', message);
     res.status(500).json({ message: 'Error al evaluar umbrales audiométricos' });
+  }
+};
+
+export const downloadAudiometryPdf = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const [study, clinicSettings] = await Promise.all([
+      prisma.audiometryStudy.findUnique({
+        where: { id },
+        include: studyInclude,
+      }),
+      prisma.clinicSettings.findUnique({ where: { id: 'default' } }),
+    ]);
+
+    if (!study) {
+      res.status(404).json({ message: 'Estudio audiométrico no encontrado' });
+      return;
+    }
+
+    const pdfBuffer = await generateAudiometryPdfBuffer({
+      id: study.id,
+      studyDate: study.studyDate,
+      otoscopyRight: study.otoscopyRight,
+      otoscopyLeft: study.otoscopyLeft,
+      questionnaire: study.questionnaire,
+      thresholdsRight: sanitizeThresholds(study.thresholdsRight),
+      thresholdsLeft: sanitizeThresholds(study.thresholdsLeft),
+      descriptionRight: study.descriptionRight,
+      descriptionLeft: study.descriptionLeft,
+      diagnosisRight: study.diagnosisRight,
+      diagnosisLeft: study.diagnosisLeft,
+      recommendations: study.recommendations,
+      patient: study.patient,
+      company: study.company,
+      doctor: study.doctor,
+      device: study.device,
+      clinicSettings,
+    });
+
+    const safeTag = (study.patient.employeeNumber || study.patient.lastName || study.id.slice(0, 8))
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 32);
+    const dateTag = study.studyDate.toISOString().slice(0, 10);
+    const filename = `audiometria-${safeTag}-${dateTag}.pdf`;
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', pdfBuffer.length);
+    res.status(200).send(pdfBuffer);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Error al generar el PDF de audiometría';
+    console.error('Error generating audiometry PDF:', message);
+    res.status(500).json({ message: 'Error al generar el PDF de audiometría' });
   }
 };
 

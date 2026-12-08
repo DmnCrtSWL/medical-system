@@ -17,24 +17,33 @@ import {
   Save,
   ArrowLeft,
   ShieldCheck,
+  ClipboardList,
+  Search,
 } from 'lucide-vue-next';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/card';
 import Button from '../components/ui/Button.vue';
 import Input from '../components/ui/Input.vue';
 import PatientImportModal from '../components/patients/PatientImportModal.vue';
+import AudiometryStudyForm from '../components/audiometries/AudiometryStudyForm.vue';
 import { useAudiometryCatalogStore, type AudiometryDevice } from '../stores/audiometryCatalog';
+import { useAudiometryStore, type AudiometryStudy } from '../stores/audiometries';
 import { useCompanyStore } from '../stores/companies';
 import { useDoctorStore } from '../stores/doctors';
 import { useAuthStore } from '../stores/auth';
 
 const router = useRouter();
 const catalogStore = useAudiometryCatalogStore();
+const audiometryStore = useAudiometryStore();
 const companyStore = useCompanyStore();
 const doctorStore = useDoctorStore();
 const authStore = useAuthStore();
 
-const activeTab = ref<'devices' | 'settings'>('devices');
+const activeTab = ref<'studies' | 'devices' | 'settings'>('studies');
 const showImportModal = ref(false);
+const showStudyModal = ref(false);
+const editingStudy = ref<AudiometryStudy | null>(null);
+const studySearch = ref('');
+const studyCompanyFilter = ref('ALL');
 const showDeviceModal = ref(false);
 const editingDeviceId = ref<string | null>(null);
 const bannerMessage = ref('');
@@ -61,6 +70,52 @@ const canEditSettings = computed(() => {
   return role === 'ADMIN' || role === 'OPERATIVE';
 });
 
+const canCaptureStudies = computed(() => {
+  const role = authStore.user?.role?.toUpperCase() || '';
+  return role === 'ADMIN' || role === 'OPERATIVE' || role === 'DOCTOR';
+});
+
+const filteredStudies = computed(() => {
+  const q = studySearch.value.trim().toLowerCase();
+  return audiometryStore.studies.filter((s) => {
+    const matchesCompany =
+      studyCompanyFilter.value === 'ALL' || s.companyId === studyCompanyFilter.value;
+    const fullName = `${s.patient.firstName} ${s.patient.lastName}`.toLowerCase();
+    const matchesSearch =
+      !q ||
+      fullName.includes(q) ||
+      (s.patient.employeeNumber && s.patient.employeeNumber.toLowerCase().includes(q)) ||
+      (s.patient.workArea && s.patient.workArea.toLowerCase().includes(q)) ||
+      s.company.name.toLowerCase().includes(q);
+    return matchesCompany && matchesSearch;
+  });
+});
+
+const openNewStudy = () => {
+  editingStudy.value = null;
+  showStudyModal.value = true;
+};
+
+const openEditStudy = (study: AudiometryStudy) => {
+  editingStudy.value = study;
+  showStudyModal.value = true;
+};
+
+const handleDeleteStudy = async (study: AudiometryStudy) => {
+  if (!confirm(`¿Eliminar el estudio audiométrico de ${study.patient.firstName} ${study.patient.lastName}?`)) return;
+  try {
+    await audiometryStore.deleteStudy(study.id);
+    showBanner('Estudio audiométrico eliminado.');
+  } catch (err) {
+    alert(err instanceof Error ? err.message : 'Error al eliminar el estudio.');
+  }
+};
+
+const handleStudySaved = () => {
+  showStudyModal.value = false;
+  showBanner(editingStudy.value ? 'Estudio actualizado correctamente.' : 'Estudio audiométrico guardado correctamente.');
+};
+
 const doctorsReadyCount = computed(
   () => doctorStore.doctors.filter((d) => Boolean(d.signatureUrl)).length
 );
@@ -78,6 +133,7 @@ const syncSettingsForm = () => {
 
 onMounted(async () => {
   await Promise.all([
+    audiometryStore.fetchStudies(),
     catalogStore.fetchDevices(),
     catalogStore.fetchSettings(),
     companyStore.fetchCompanies(),
@@ -233,8 +289,9 @@ const calibrationLabel = (device: AudiometryDevice) => {
         </div>
       </div>
 
-      <div v-if="canEditSettings" class="flex flex-wrap items-center gap-2.5">
+      <div class="flex flex-wrap items-center gap-2.5">
         <Button
+          v-if="canEditSettings"
           variant="outline"
           class="rounded-xl border-mint-500/40 text-mint-700 dark:text-mint-300 hover:bg-mint-500/10 font-bold gap-2 cursor-pointer"
           @click="showImportModal = true"
@@ -242,10 +299,11 @@ const calibrationLabel = (device: AudiometryDevice) => {
           <FileSpreadsheet class="w-4 h-4" /> Importar Empleados
         </Button>
         <Button
+          v-if="canCaptureStudies"
           class="bg-mint-500 hover:bg-mint-600 text-white rounded-xl font-bold gap-2 shadow-sm cursor-pointer"
-          @click="openCreateDevice"
+          @click="openNewStudy"
         >
-          <Plus class="w-4 h-4" /> Registrar Audiómetro
+          <Plus class="w-4 h-4" /> Nueva Audiometría
         </Button>
       </div>
     </header>
@@ -311,22 +369,131 @@ const calibrationLabel = (device: AudiometryDevice) => {
     </div>
 
     <!-- Navegación de Sub-pestañas -->
-    <div class="flex items-center gap-2 border-b border-border pb-2">
-      <button
-        class="px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition-all cursor-pointer"
-        :class="activeTab === 'devices' ? 'bg-navy-900 text-white shadow-sm' : 'text-muted-foreground hover:bg-muted'"
-        @click="activeTab = 'devices'"
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          class="px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition-all cursor-pointer"
+          :class="activeTab === 'studies' ? 'bg-navy-900 text-white shadow-sm' : 'text-muted-foreground hover:bg-muted'"
+          @click="activeTab = 'studies'"
+        >
+          <ClipboardList class="w-4 h-4" /> Estudios ({{ audiometryStore.studies.length }})
+        </button>
+        <button
+          class="px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition-all cursor-pointer"
+          :class="activeTab === 'devices' ? 'bg-navy-900 text-white shadow-sm' : 'text-muted-foreground hover:bg-muted'"
+          @click="activeTab = 'devices'"
+        >
+          <Sliders class="w-4 h-4" /> Equipos Audiómetros
+        </button>
+        <button
+          class="px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition-all cursor-pointer"
+          :class="activeTab === 'settings' ? 'bg-navy-900 text-white shadow-sm' : 'text-muted-foreground hover:bg-muted'"
+          @click="activeTab = 'settings'"
+        >
+          <Building class="w-4 h-4" /> Pie de Página Institucional
+        </button>
+      </div>
+      <Button
+        v-if="activeTab === 'devices' && canEditSettings"
+        size="sm"
+        class="bg-mint-500 hover:bg-mint-600 text-white rounded-xl font-bold gap-1.5 cursor-pointer"
+        @click="openCreateDevice"
       >
-        <Sliders class="w-4 h-4" /> Equipos Audiómetros
-      </button>
-      <button
-        class="px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition-all cursor-pointer"
-        :class="activeTab === 'settings' ? 'bg-navy-900 text-white shadow-sm' : 'text-muted-foreground hover:bg-muted'"
-        @click="activeTab = 'settings'"
-      >
-        <Building class="w-4 h-4" /> Pie de Página Institucional
-      </button>
+        <Plus class="w-4 h-4" /> Registrar Audiómetro
+      </Button>
     </div>
+
+    <!-- TAB 0: Listado de Estudios -->
+    <Card v-if="activeTab === 'studies'" class="border-border shadow-sm bg-card rounded-2xl overflow-hidden">
+      <CardHeader class="p-5 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="relative w-full sm:w-80">
+          <Search class="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+          <Input v-model="studySearch" placeholder="Buscar por empleado, ficha o área..." class="pl-9 rounded-xl" />
+        </div>
+        <select
+          v-model="studyCompanyFilter"
+          class="bg-muted dark:bg-card border border-border rounded-xl px-3 py-2 text-sm font-semibold text-foreground"
+        >
+          <option value="ALL">Todas las Empresas</option>
+          <option v-for="comp in companyStore.companies" :key="comp.id" :value="comp.id">
+            {{ comp.name }}
+          </option>
+        </select>
+      </CardHeader>
+      <CardContent class="p-0">
+        <div v-if="audiometryStore.isLoading" class="p-12 text-center text-sm text-muted-foreground">
+          Cargando estudios audiométricos...
+        </div>
+        <div v-else-if="filteredStudies.length === 0" class="p-12 text-center text-muted-foreground space-y-3">
+          <ClipboardList class="w-10 h-10 mx-auto text-mint-500/70" />
+          <p class="font-semibold text-foreground">No hay estudios audiométricos registrados</p>
+          <Button v-if="canCaptureStudies" class="bg-mint-500 hover:bg-mint-600 text-white rounded-xl font-bold cursor-pointer" @click="openNewStudy">
+            <Plus class="w-4 h-4 mr-1.5" /> Iniciar Primera Audiometría
+          </Button>
+        </div>
+        <div v-else class="overflow-x-auto">
+          <table class="w-full text-left text-sm text-muted-foreground">
+            <thead class="bg-muted text-xs uppercase tracking-wider border-b border-border">
+              <tr>
+                <th class="py-3.5 px-5 font-bold">Trabajador</th>
+                <th class="py-3.5 px-5 font-bold">Empresa & Área</th>
+                <th class="py-3.5 px-5 font-bold">Otoscopía</th>
+                <th class="py-3.5 px-5 font-bold">Diagnóstico (OD / OI)</th>
+                <th class="py-3.5 px-5 font-bold">Fecha</th>
+                <th class="py-3.5 px-5 font-bold text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-border font-medium">
+              <tr v-for="study in filteredStudies" :key="study.id" class="hover:bg-muted/50 transition-colors">
+                <td class="py-3.5 px-5">
+                  <div class="font-bold text-foreground">{{ study.patient.firstName }} {{ study.patient.lastName }}</div>
+                  <div class="text-xs font-mono text-muted-foreground">
+                    {{ study.patient.employeeNumber ? `Ficha ${study.patient.employeeNumber}` : 'Sin ficha' }}
+                  </div>
+                </td>
+                <td class="py-3.5 px-5 text-xs">
+                  <div class="font-semibold text-foreground">{{ study.company.name }}</div>
+                  <div class="text-muted-foreground">{{ study.patient.workArea || 'Sin área' }}</div>
+                </td>
+                <td class="py-3.5 px-5 text-xs">
+                  <div><span class="font-bold">OD:</span> {{ study.otoscopyRight }}</div>
+                  <div><span class="font-bold">OI:</span> {{ study.otoscopyLeft }}</div>
+                </td>
+                <td class="py-3.5 px-5 text-xs space-y-0.5">
+                  <div><span class="font-bold text-foreground">OD:</span> {{ study.diagnosisRight || 'Pendiente' }}</div>
+                  <div><span class="font-bold text-foreground">OI:</span> {{ study.diagnosisLeft || 'Pendiente' }}</div>
+                </td>
+                <td class="py-3.5 px-5 text-xs whitespace-nowrap">{{ formatDate(study.studyDate) }}</td>
+                <td class="py-3.5 px-5 text-right whitespace-nowrap">
+                  <div class="flex items-center justify-end gap-1">
+                    <Button
+                      v-if="canCaptureStudies"
+                      variant="ghost"
+                      size="sm"
+                      class="text-mint-600 hover:bg-mint-500/10 rounded-xl p-2 cursor-pointer"
+                      title="Editar estudio"
+                      @click="openEditStudy(study)"
+                    >
+                      <Pencil class="w-4 h-4" />
+                    </Button>
+                    <Button
+                      v-if="canEditSettings"
+                      variant="ghost"
+                      size="sm"
+                      class="text-rose-500 hover:bg-rose-500/10 rounded-xl p-2 cursor-pointer"
+                      title="Eliminar estudio"
+                      @click="handleDeleteStudy(study)"
+                    >
+                      <Trash2 class="w-4 h-4" />
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </CardContent>
+    </Card>
 
     <!-- TAB 1: Catálogo de Audiómetros -->
     <Card v-if="activeTab === 'devices'" class="border-border shadow-sm bg-card rounded-2xl overflow-hidden">
@@ -548,6 +715,17 @@ const calibrationLabel = (device: AudiometryDevice) => {
       :companies="companyStore.companies"
       @close="showImportModal = false"
       @imported="(res) => showBanner(res.message)"
+    />
+
+    <!-- Modal Captura Estudio Audiométrico -->
+    <AudiometryStudyForm
+      :open="showStudyModal"
+      :editing-study="editingStudy"
+      :companies="companyStore.companies"
+      :doctors="doctorStore.doctors"
+      :devices="catalogStore.devices"
+      @close="showStudyModal = false"
+      @saved="handleStudySaved"
     />
   </div>
 </template>

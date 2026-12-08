@@ -14,6 +14,7 @@ import userRoutes from './routes/user.routes';
 import patientRoutes from './routes/patient.routes';
 import audiometryDeviceRoutes from './routes/audiometryDevice.routes';
 import clinicSettingsRoutes from './routes/clinicSettings.routes';
+import audiometryRoutes from './routes/audiometry.routes';
 import multer from 'multer';
 import { logger, morganStream } from './utils/logger';
 
@@ -61,6 +62,7 @@ app.use('/api/consultations', consultationRoutes);
 app.use('/api/patients', patientRoutes);
 app.use('/api/audiometry-devices', audiometryDeviceRoutes);
 app.use('/api/clinic-settings', clinicSettingsRoutes);
+app.use('/api/audiometries', audiometryRoutes);
 
 // Endpoint de Salud / Prueba
 app.get('/api/health', (_req: Request, res: Response) => {

@@ -48,8 +48,13 @@ const toggleNoResponse = (freq: number) => {
   const next: EarThresholds = { ...props.modelValue };
   const current = next[key];
   const nextFlag = !current?.noResponse;
+  const resolvedDb = nextFlag
+    ? current?.db !== null && current?.db !== undefined && current.db >= 60
+      ? current.db
+      : 80
+    : (current?.db ?? 80);
   next[key] = {
-    db: current?.db ?? 80,
+    db: resolvedDb,
     noResponse: nextFlag,
   };
   emit('update:modelValue', next);

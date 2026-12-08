@@ -20,12 +20,15 @@ import {
   ClipboardList,
   Search,
   FileDown,
+  PenTool,
 } from 'lucide-vue-next';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/card';
 import Button from '../components/ui/Button.vue';
 import Input from '../components/ui/Input.vue';
 import PatientImportModal from '../components/patients/PatientImportModal.vue';
 import AudiometryStudyForm from '../components/audiometries/AudiometryStudyForm.vue';
+import ConsentModal from '../components/audiometries/ConsentModal.vue';
+import api from '../services/api';
 import { useAudiometryCatalogStore, type AudiometryDevice } from '../stores/audiometryCatalog';
 import { useAudiometryStore, type AudiometryStudy } from '../stores/audiometries';
 import { useCompanyStore } from '../stores/companies';
@@ -47,6 +50,9 @@ const studySearch = ref('');
 const studyCompanyFilter = ref('ALL');
 const studyDiagnosisFilter = ref('ALL');
 const downloadingPdfId = ref<string | null>(null);
+const showConsentModal = ref(false);
+const consentStudy = ref<AudiometryStudy | null>(null);
+const downloadingConsentId = ref<string | null>(null);
 const showDeviceModal = ref(false);
 const editingDeviceId = ref<string | null>(null);
 const bannerMessage = ref('');
@@ -67,6 +73,7 @@ const serviceName = ref('');
 const address = ref('');
 const phone = ref('');
 const email = ref('');
+const consentTemplate = ref('');
 
 const canEditSettings = computed(() => {
   const role = authStore.user?.role?.toUpperCase() || '';
@@ -91,19 +98,19 @@ const filteredStudies = computed(() => {
       (s.patient.employeeNumber && s.patient.employeeNumber.toLowerCase().includes(q)) ||
       (s.patient.workArea && s.patient.workArea.toLowerCase().includes(q)) ||
       s.company.name.toLowerCase().includes(q);
-    const combinedDiag = `${s.diagnosisRight || ''} ${s.diagnosisLeft || ''}`.toLowerCase();
+    const dRight = (s.diagnosisRight || '').toLowerCase();
+    const dLeft = (s.diagnosisLeft || '').toLowerCase();
+    const isMild = (d: string) => d.includes('leve');
+    const isModerateOnly = (d: string) => d.includes('moderada') && !d.includes('moderadamente grave');
+    const isSevereOrHigher = (d: string) =>
+      d.includes('moderadamente grave') || d.includes('severa') || d.includes('grave') || d.includes('profunda');
+
     const matchesDiag =
       diag === 'ALL' ||
-      (diag === 'NORMOACUSIA' &&
-        combinedDiag.includes('normoacusia') &&
-        !combinedDiag.includes('hipoacusia')) ||
-      (diag === 'LEVE' && combinedDiag.includes('leve')) ||
-      (diag === 'MODERADA' && combinedDiag.includes('moderada') && !combinedDiag.includes('moderadamente grave')) ||
-      (diag === 'SEVERA' &&
-        (combinedDiag.includes('moderadamente grave') ||
-          combinedDiag.includes('severa') ||
-          combinedDiag.includes('grave') ||
-          combinedDiag.includes('profunda')));
+      (diag === 'NORMOACUSIA' && dRight.includes('normoacusia') && dLeft.includes('normoacusia')) ||
+      (diag === 'LEVE' && (isMild(dRight) || isMild(dLeft))) ||
+      (diag === 'MODERADA' && (isModerateOnly(dRight) || isModerateOnly(dLeft))) ||
+      (diag === 'SEVERA' && (isSevereOrHigher(dRight) || isSevereOrHigher(dLeft)));
     return matchesCompany && matchesSearch && matchesDiag;
   });
 });
@@ -139,6 +146,39 @@ const handleDeleteStudy = async (study: AudiometryStudy) => {
   }
 };
 
+const openConsentModal = (study: AudiometryStudy) => {
+  consentStudy.value = study;
+  showConsentModal.value = true;
+};
+
+const handleConsentSigned = async () => {
+  await audiometryStore.fetchStudies();
+  showBanner('Consentimiento informado firmado y vinculado al estudio.');
+};
+
+const handleDownloadConsentPdf = async (study: AudiometryStudy) => {
+  const consentId = study.informedConsent?.id;
+  if (!consentId) return;
+  downloadingConsentId.value = consentId;
+  try {
+    const res = await api.get(`/consents/${consentId}/pdf`, { responseType: 'blob' });
+    const blob = new Blob([res.data], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const safeTag = (study.patient.employeeNumber || consentId.slice(0, 8)).replace(/[^a-zA-Z0-9_-]/g, '_');
+    link.download = `consentimiento-${safeTag}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    alert('No se pudo descargar el PDF del consentimiento.');
+  } finally {
+    downloadingConsentId.value = null;
+  }
+};
+
 const handleStudySaved = () => {
   showStudyModal.value = false;
   showBanner(editingStudy.value ? 'Estudio actualizado correctamente.' : 'Estudio audiométrico guardado correctamente.');
@@ -157,6 +197,7 @@ const syncSettingsForm = () => {
   address.value = catalogStore.settings.address || '';
   phone.value = catalogStore.settings.phone || '';
   email.value = catalogStore.settings.email || '';
+  consentTemplate.value = catalogStore.settings.consentTemplate || '';
 };
 
 onMounted(async () => {
@@ -262,6 +303,7 @@ const handleSaveSettings = async () => {
       address: address.value.trim(),
       phone: phone.value.trim(),
       email: email.value.trim(),
+      consentTemplate: consentTemplate.value.trim(),
     });
     syncSettingsForm();
     showBanner('Pie de página institucional guardado correctamente.');
@@ -479,6 +521,7 @@ const calibrationLabel = (device: AudiometryDevice) => {
                 <th class="py-3.5 px-5 font-bold">Empresa & Área</th>
                 <th class="py-3.5 px-5 font-bold">Otoscopía</th>
                 <th class="py-3.5 px-5 font-bold">Diagnóstico (OD / OI)</th>
+                <th class="py-3.5 px-5 font-bold">Consentimiento</th>
                 <th class="py-3.5 px-5 font-bold">Fecha</th>
                 <th class="py-3.5 px-5 font-bold text-right">Acciones</th>
               </tr>
@@ -502,6 +545,30 @@ const calibrationLabel = (device: AudiometryDevice) => {
                 <td class="py-3.5 px-5 text-xs space-y-0.5">
                   <div><span class="font-bold text-foreground">OD:</span> {{ study.diagnosisRight || 'Pendiente' }}</div>
                   <div><span class="font-bold text-foreground">OI:</span> {{ study.diagnosisLeft || 'Pendiente' }}</div>
+                </td>
+                <td class="py-3.5 px-5 text-xs whitespace-nowrap">
+                  <div v-if="study.informedConsent" class="flex items-center gap-1.5">
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-mint-500/15 text-mint-700 dark:text-mint-300 border border-mint-500/30 font-bold">
+                      <CheckCircle2 class="w-3 h-3" /> Firmado
+                    </span>
+                    <button
+                      type="button"
+                      class="text-mint-600 hover:underline font-bold cursor-pointer"
+                      :disabled="downloadingConsentId === study.informedConsent.id"
+                      @click="handleDownloadConsentPdf(study)"
+                    >
+                      PDF
+                    </button>
+                  </div>
+                  <button
+                    v-else-if="canCaptureStudies"
+                    type="button"
+                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 font-bold cursor-pointer transition-colors"
+                    @click="openConsentModal(study)"
+                  >
+                    <PenTool class="w-3 h-3" /> Firmar
+                  </button>
+                  <span v-else class="text-muted-foreground italic">Pendiente</span>
                 </td>
                 <td class="py-3.5 px-5 text-xs whitespace-nowrap">{{ formatDate(study.studyDate) }}</td>
                 <td class="py-3.5 px-5 text-right whitespace-nowrap">
@@ -686,6 +753,19 @@ const calibrationLabel = (device: AudiometryDevice) => {
             </div>
           </div>
 
+          <div>
+            <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">
+              Texto Legal de Consentimiento Informado (Opcional)
+            </label>
+            <textarea
+              v-model="consentTemplate"
+              rows="4"
+              placeholder="Si se deja vacío, se usará la plantilla estándar de consentimiento audiométrico NOM-011-STPS-2001..."
+              :disabled="!canEditSettings || isSavingSettings"
+              class="w-full bg-card border border-border rounded-xl p-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-mint-500"
+            />
+          </div>
+
           <!-- Vista previa del pie de PDF -->
           <div class="p-4 rounded-2xl bg-muted/60 border border-border space-y-1">
             <p class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5">Vista previa en pie de página PDF</p>
@@ -777,6 +857,15 @@ const calibrationLabel = (device: AudiometryDevice) => {
       :devices="catalogStore.devices"
       @close="showStudyModal = false"
       @saved="handleStudySaved"
+    />
+
+    <!-- Modal Consentimiento Informado con Firma Digital -->
+    <ConsentModal
+      :open="showConsentModal"
+      :study="consentStudy"
+      :default-template="catalogStore.settings.consentTemplate"
+      @close="showConsentModal = false"
+      @signed="handleConsentSigned"
     />
   </div>
 </template>

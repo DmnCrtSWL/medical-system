@@ -81,8 +81,17 @@ export const evaluateEar = (side: EarSide, thresholds: EarThresholds | undefined
     let description =
       'Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad en parámetros dentro de la normalidad.';
     if (allOutOfRange.length > 0) {
-      const freqText = joinSpanishList(allOutOfRange.map(String));
-      description = `Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad en parámetros dentro de la normalidad, con tendencia a hipoacusia leve neurosensorial en ${freqText} Hz.`;
+      const trendParts: string[] = [];
+      if (outOfRangeResponsive.length > 0) {
+        trendParts.push(`en ${joinSpanishList(outOfRangeResponsive.map(String))} Hz`);
+      }
+      if (noResponseFrequencies.length > 0) {
+        const srList = joinSpanishList(
+          noResponseFrequencies.map((item) => `${item.freq} Hz hasta ${item.db} dB`)
+        );
+        trendParts.push(`sin respuesta en ${srList}`);
+      }
+      description = `Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad en parámetros dentro de la normalidad, con tendencia a hipoacusia leve neurosensorial (${trendParts.join(' y ')}).`;
     }
     return {
       side,
@@ -129,9 +138,9 @@ export const evaluateEar = (side: EarSide, thresholds: EarThresholds | undefined
     parts.push(`en ${joinSpanishList(outOfRangeResponsive.map(String))} Hz`);
   }
   if (noResponseFrequencies.length > 0) {
-    const srText = noResponseFrequencies
-      .map((item) => `${item.freq} Hz hasta ${item.db} dB`)
-      .join(', ');
+    const srText = joinSpanishList(
+      noResponseFrequencies.map((item) => `${item.freq} Hz hasta ${item.db} dB`)
+    );
     parts.push(`sin respuesta en ${srText}`);
   }
 

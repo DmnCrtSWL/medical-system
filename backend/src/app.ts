@@ -15,6 +15,7 @@ import patientRoutes from './routes/patient.routes';
 import audiometryDeviceRoutes from './routes/audiometryDevice.routes';
 import clinicSettingsRoutes from './routes/clinicSettings.routes';
 import audiometryRoutes from './routes/audiometry.routes';
+import consentRoutes from './routes/consent.routes';
 import multer from 'multer';
 import { logger, morganStream } from './utils/logger';
 
@@ -37,8 +38,13 @@ app.use(
     { stream: morganStream }
   )
 );
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '5mb' }));
+app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+
+// Bloquear acceso HTTP público a firmas manuscritas de consentimientos (solo accesibles vía PDF autenticado)
+app.use('/uploads/consents', (_req: Request, res: Response) => {
+  res.status(404).json({ message: 'Recurso no disponible públicamente' });
+});
 
 // Servir archivos estáticos subidos con cabeceras defensivas contra ejecución de scripts
 app.use(
@@ -63,6 +69,7 @@ app.use('/api/patients', patientRoutes);
 app.use('/api/audiometry-devices', audiometryDeviceRoutes);
 app.use('/api/clinic-settings', clinicSettingsRoutes);
 app.use('/api/audiometries', audiometryRoutes);
+app.use('/api/consents', consentRoutes);
 
 // Endpoint de Salud / Prueba
 app.get('/api/health', (_req: Request, res: Response) => {
@@ -85,11 +92,21 @@ app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
     return;
   }
 
+  const sanitizedBody =
+    req.body && typeof req.body === 'object'
+      ? Object.fromEntries(
+          Object.entries(req.body as Record<string, unknown>).map(([k, v]) => [
+            k,
+            /password|token|signature/i.test(k) ? '[REDACTED]' : v,
+          ])
+        )
+      : undefined;
+
   logger.error(`Error no controlado en ${req.method} ${req.url}: ${err.message}`, {
     stack: err.stack,
     url: req.url,
     method: req.method,
-    body: req.body,
+    body: sanitizedBody,
   });
 
   res.status(500).json({

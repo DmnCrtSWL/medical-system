@@ -305,11 +305,19 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     const col2X = margin + contentW * 0.54;
 
     const writeField = (label: string, value: string, fx: number, fy: number, w: number) => {
-      doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#475569').text(`${label}: `, fx, fy, {
-        continued: true,
-        width: w,
-      });
-      doc.font('Helvetica').fillColor('#0F172A').text(value || '—');
+      const prefix = `${label}: `;
+      doc.font('Helvetica-Bold').fontSize(7.5);
+      const labelW = doc.widthOfString(prefix);
+      doc.fillColor('#475569').text(prefix, fx, fy, { lineBreak: false });
+      doc
+        .font('Helvetica')
+        .fillColor('#0F172A')
+        .text(value || '—', fx + labelW, fy, {
+          width: Math.max(20, w - labelW),
+          height: 11,
+          ellipsis: true,
+          lineBreak: false,
+        });
     };
 
     writeField('NOMBRE', fullName, col1X, y + 19, contentW * 0.5);
@@ -386,25 +394,42 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     const leftDescEndY = doc.y;
     y = Math.max(rightDescEndY, leftDescEndY) + 8;
 
-    // Diagnósticos resaltados
-    doc.roundedRect(margin, y, halfW, 30, 5).fillAndStroke('#F1F5F9', '#CBD5E1');
+    // Diagnósticos resaltados con altura dinámica (soporta textos largos en 2 líneas sin desbordar)
+    doc.font('Helvetica-Bold').fontSize(8.2);
+    const diagRightH = doc.heightOfString(diagRight, { width: halfW - 16 });
+    const diagLeftH = doc.heightOfString(diagLeft, { width: halfW - 16 });
+    const diagBoxH = Math.max(30, Math.max(diagRightH, diagLeftH) + 20);
+
+    const footerY = doc.page.height - 62;
+    if (y + diagBoxH + 40 > footerY) {
+      doc.addPage();
+      y = margin;
+    }
+
+    doc.roundedRect(margin, y, halfW, diagBoxH, 5).fillAndStroke('#F1F5F9', '#CBD5E1');
     doc.font('Helvetica-Bold').fontSize(7).fillColor('#475569').text('DIAGNÓSTICO OÍDO DERECHO:', margin + 8, y + 5);
-    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#0A2540').text(diagRight, margin + 8, y + 15, { width: halfW - 16 });
+    doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#0A2540').text(diagRight, margin + 8, y + 15, { width: halfW - 16 });
 
-    doc.roundedRect(margin + halfW + gap, y, halfW, 30, 5).fillAndStroke('#F1F5F9', '#CBD5E1');
+    doc.roundedRect(margin + halfW + gap, y, halfW, diagBoxH, 5).fillAndStroke('#F1F5F9', '#CBD5E1');
     doc.font('Helvetica-Bold').fontSize(7).fillColor('#475569').text('DIAGNÓSTICO OÍDO IZQUIERDO:', margin + halfW + gap + 8, y + 5);
-    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#0A2540').text(diagLeft, margin + halfW + gap + 8, y + 15, { width: halfW - 16 });
+    doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#0A2540').text(diagLeft, margin + halfW + gap + 8, y + 15, { width: halfW - 16 });
 
-    y += 38;
+    y += diagBoxH + 8;
 
     // Recomendaciones
     doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0A2540').text('RECOMENDACIONES:', margin, y);
     y += 10;
-    doc.font('Helvetica').fontSize(7.8).fillColor('#1E293B').text(recs, margin, y, { width: contentW });
-    y = doc.y + 12;
+    doc.font('Helvetica').fontSize(7.6).fillColor('#1E293B').text(recs, margin, y, { width: contentW });
+    y = doc.y + 10;
 
     // ─── CERTIFICACIÓN MÉDICA (FIRMA Y SELLO) ──────────────────────────────────
-    const sigBoxY = Math.min(y, doc.page.height - 148);
+    const sigBlockHeight = 84;
+    if (y + sigBlockHeight > footerY - 6) {
+      doc.addPage();
+      y = margin;
+    }
+
+    const sigBoxY = y;
     const sigPath = resolveSafeUploadImage(data.doctor?.signatureUrl, '/uploads/signatures/', 'signatures');
     const stampPath = resolveSafeUploadImage(data.doctor?.stampUrl, '/uploads/stamps/', 'stamps');
 
@@ -419,20 +444,20 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
 
     if (sigPath) {
       try {
-        doc.image(sigPath, centerBlockX + 24, sigBoxY + 11, { fit: [110, 42], align: 'center', valign: 'center' });
+        doc.image(sigPath, centerBlockX + 24, sigBoxY + 10, { fit: [105, 40], align: 'center', valign: 'center' });
       } catch {
         // Ignorar si la imagen es incompatible
       }
     }
     if (stampPath) {
       try {
-        doc.image(stampPath, centerBlockX + centerBlockW - 88, sigBoxY + 10, { fit: [70, 44], align: 'center', valign: 'center' });
+        doc.image(stampPath, centerBlockX + centerBlockW - 84, sigBoxY + 9, { fit: [66, 42], align: 'center', valign: 'center' });
       } catch {
         // Ignorar si la imagen es incompatible
       }
     }
 
-    const lineY = sigBoxY + 56;
+    const lineY = sigBoxY + 52;
     doc.strokeColor('#94A3B8').lineWidth(0.7).moveTo(centerBlockX + 20, lineY).lineTo(centerBlockX + centerBlockW - 20, lineY).stroke();
 
     const docName = data.doctor?.user?.name?.toUpperCase() || 'MÉDICO CERTIFICADOR';
@@ -445,19 +470,21 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
 
     doc
       .font('Helvetica-Bold')
-      .fontSize(8)
+      .fontSize(7.8)
       .fillColor('#0A2540')
       .text(docName, centerBlockX, lineY + 4, { width: centerBlockW, align: 'center' });
     if (credLine) {
       doc
         .font('Helvetica')
-        .fontSize(7.2)
+        .fontSize(7)
         .fillColor('#475569')
         .text(credLine, centerBlockX, lineY + 14, { width: centerBlockW, align: 'center' });
     }
 
     // ─── PIE DE PÁGINA INSTITUCIONAL Y NORMATIVA ───────────────────────────────
-    const footerY = doc.page.height - 74;
+    const prevBottomMargin = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+
     doc.strokeColor('#E2E8F0').lineWidth(0.7).moveTo(margin, footerY).lineTo(margin + contentW, footerY).stroke();
 
     const contactBits = [
@@ -469,22 +496,24 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     if (contactBits.length > 0) {
       doc
         .font('Helvetica-Bold')
-        .fontSize(6.8)
+        .fontSize(6.5)
         .fillColor('#334155')
-        .text(contactBits.join('   |   '), margin, footerY + 5, { width: contentW, align: 'center' });
+        .text(contactBits.join('   |   '), margin, footerY + 5, { width: contentW, align: 'center', lineBreak: false, ellipsis: true });
     }
 
     doc
       .font('Helvetica')
-      .fontSize(6)
+      .fontSize(5.8)
       .fillColor('#64748B')
       .text(
         '* Estudio realizado según la NOM-011-STPS-2001: Condiciones de seguridad e higiene en los centros de trabajo donde se genere ruido.\n' +
           '+ Calificación de umbrales de la audición en base a la Clasificación del BIAP (Bureau International d’Audio-Phonologie).',
         margin,
-        footerY + 17,
+        footerY + 16,
         { width: contentW, align: 'left' }
       );
+
+    doc.page.margins.bottom = prevBottomMargin;
 
     doc.end();
   });

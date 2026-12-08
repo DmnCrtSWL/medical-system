@@ -6,7 +6,7 @@ import {
   updateDoctor,
   deleteDoctor,
 } from '../controllers/doctor.controller';
-import { authenticateToken } from '../middlewares/auth.middleware';
+import { authenticateToken, authorizeRole } from '../middlewares/auth.middleware';
 import { uploadDoctorAssets } from '../middlewares/upload.middleware';
 
 const router = Router();
@@ -16,8 +16,8 @@ router.use(authenticateToken);
 
 router.get('/', getDoctors);
 router.get('/:id', getDoctorById);
-router.post('/', uploadDoctorAssets, createDoctor);
-router.put('/:id', uploadDoctorAssets, updateDoctor);
-router.delete('/:id', deleteDoctor);
+router.post('/', authorizeRole(['ADMIN', 'OPERATIVE']), uploadDoctorAssets, createDoctor);
+router.put('/:id', authorizeRole(['ADMIN', 'OPERATIVE']), uploadDoctorAssets, updateDoctor);
+router.delete('/:id', authorizeRole(['ADMIN', 'OPERATIVE']), deleteDoctor);
 
 export default router;

@@ -39,8 +39,16 @@ app.use(
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Servir archivos estáticos subidos (comprobantes/testigos de cédula)
-app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+// Servir archivos estáticos subidos con cabeceras defensivas contra ejecución de scripts
+app.use(
+  '/uploads',
+  express.static(path.join(__dirname, '../uploads'), {
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', 'sandbox');
+    },
+  })
+);
 
 // Enrutadores Principales
 app.use('/api/auth', authRoutes);

@@ -130,9 +130,9 @@ const handleSaveDevice = async () => {
     const payload = {
       brand: deviceBrand.value.trim() || 'Grason-Stadler',
       model: deviceModel.value.trim(),
-      serialNumber: deviceSerial.value.trim() || undefined,
+      serialNumber: editingDeviceId.value ? deviceSerial.value.trim() : deviceSerial.value.trim() || undefined,
       calibrationDate: deviceCalibrationDate.value,
-      calibrationCert: deviceCalibrationCert.value.trim() || undefined,
+      calibrationCert: editingDeviceId.value ? deviceCalibrationCert.value.trim() : deviceCalibrationCert.value.trim() || undefined,
       isDefault: deviceIsDefault.value,
     };
 
@@ -233,7 +233,7 @@ const calibrationLabel = (device: AudiometryDevice) => {
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2.5">
+      <div v-if="canEditSettings" class="flex flex-wrap items-center gap-2.5">
         <Button
           variant="outline"
           class="rounded-xl border-mint-500/40 text-mint-700 dark:text-mint-300 hover:bg-mint-500/10 font-bold gap-2 cursor-pointer"
@@ -349,7 +349,7 @@ const calibrationLabel = (device: AudiometryDevice) => {
           <p class="text-xs max-w-md mx-auto">
             Registra el modelo del equipo (ej. Grason-Stadler GSI-18) y su fecha de calibración certificada anual.
           </p>
-          <Button class="bg-mint-500 hover:bg-mint-600 text-white rounded-xl font-bold cursor-pointer" @click="openCreateDevice">
+          <Button v-if="canEditSettings" class="bg-mint-500 hover:bg-mint-600 text-white rounded-xl font-bold cursor-pointer" @click="openCreateDevice">
             <Plus class="w-4 h-4 mr-1.5" /> Registrar Primer Audiómetro
           </Button>
         </div>
@@ -399,7 +399,7 @@ const calibrationLabel = (device: AudiometryDevice) => {
                   </span>
                 </td>
                 <td class="py-4 px-6 text-right">
-                  <div class="flex items-center justify-end gap-1">
+                  <div v-if="canEditSettings" class="flex items-center justify-end gap-1">
                     <Button
                       v-if="!device.isDefault"
                       variant="ghost"
@@ -428,6 +428,7 @@ const calibrationLabel = (device: AudiometryDevice) => {
                       <Trash2 class="w-4 h-4" />
                     </Button>
                   </div>
+                  <span v-else class="text-xs text-muted-foreground italic">Solo lectura</span>
                 </td>
               </tr>
             </tbody>

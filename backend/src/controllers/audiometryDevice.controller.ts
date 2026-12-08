@@ -1,9 +1,16 @@
 import { Request, Response } from 'express';
 import prisma from '../config/db';
 
+const parseStrictBoolean = (val: unknown): boolean | undefined => {
+  if (typeof val === 'boolean') return val;
+  if (val === 'true') return true;
+  if (val === 'false') return false;
+  return undefined;
+};
+
 const computeCalibrationStatus = (calibrationDate: Date) => {
   const expiresAt = new Date(calibrationDate);
-  expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+  expiresAt.setUTCFullYear(expiresAt.getUTCFullYear() + 1);
   const daysRemaining = Math.ceil((expiresAt.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
   const status = daysRemaining < 0 ? 'EXPIRED' : daysRemaining <= 30 ? 'EXPIRING_SOON' : 'VALID';
   return {
@@ -52,10 +59,13 @@ export const createAudiometryDevice = async (req: Request, res: Response): Promi
       return;
     }
 
-    const existingCount = await prisma.audiometryDevice.count();
-    const shouldBeDefault = Boolean(isDefault) || existingCount === 0;
+    const requestedDefault = parseStrictBoolean(isDefault) ?? false;
+    const requestedActive = parseStrictBoolean(isActive) ?? true;
 
     const device = await prisma.$transaction(async (tx) => {
+      const existingCount = await tx.audiometryDevice.count();
+      const shouldBeDefault = requestedDefault || existingCount === 0;
+
       if (shouldBeDefault) {
         await tx.audiometryDevice.updateMany({
           where: { isDefault: true },
@@ -71,7 +81,7 @@ export const createAudiometryDevice = async (req: Request, res: Response): Promi
           calibrationDate: parsedDate,
           calibrationCert: calibrationCert ? String(calibrationCert).trim() : null,
           isDefault: shouldBeDefault,
-          isActive: isActive !== undefined ? Boolean(isActive) : true,
+          isActive: requestedActive,
         },
       });
     });
@@ -111,8 +121,11 @@ export const updateAudiometryDevice = async (req: Request, res: Response): Promi
       }
     }
 
+    const parsedDefault = parseStrictBoolean(isDefault);
+    const parsedActive = parseStrictBoolean(isActive);
+
     const updated = await prisma.$transaction(async (tx) => {
-      if (isDefault === true) {
+      if (parsedDefault === true) {
         await tx.audiometryDevice.updateMany({
           where: { id: { not: id }, isDefault: true },
           data: { isDefault: false },
@@ -137,8 +150,8 @@ export const updateAudiometryDevice = async (req: Request, res: Response): Promi
                 ? String(calibrationCert).trim()
                 : null
               : existing.calibrationCert,
-          isDefault: isDefault !== undefined ? Boolean(isDefault) : existing.isDefault,
-          isActive: isActive !== undefined ? Boolean(isActive) : existing.isActive,
+          isDefault: parsedDefault !== undefined ? parsedDefault : existing.isDefault,
+          isActive: parsedActive !== undefined ? parsedActive : existing.isActive,
         },
       });
     });
@@ -167,20 +180,22 @@ export const deleteAudiometryDevice = async (req: Request, res: Response): Promi
       return;
     }
 
-    await prisma.audiometryDevice.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.audiometryDevice.delete({ where: { id } });
 
-    if (existing.isDefault) {
-      const nextDevice = await prisma.audiometryDevice.findFirst({
-        where: { isActive: true },
-        orderBy: { createdAt: 'desc' },
-      });
-      if (nextDevice) {
-        await prisma.audiometryDevice.update({
-          where: { id: nextDevice.id },
-          data: { isDefault: true },
+      if (existing.isDefault) {
+        const nextDevice = await tx.audiometryDevice.findFirst({
+          where: { isActive: true },
+          orderBy: { createdAt: 'desc' },
         });
+        if (nextDevice) {
+          await tx.audiometryDevice.update({
+            where: { id: nextDevice.id },
+            data: { isDefault: true },
+          });
+        }
       }
-    }
+    });
 
     res.status(200).json({ message: 'Audiómetro eliminado exitosamente' });
   } catch (error: unknown) {

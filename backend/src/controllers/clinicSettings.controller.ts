@@ -34,23 +34,26 @@ export const updateClinicSettings = async (req: Request, res: Response): Promise
   try {
     const { serviceName, address, phone, email, consentTemplate } = req.body;
 
-    const cleanServiceName =
-      serviceName && typeof serviceName === 'string' && serviceName.trim()
-        ? serviceName.trim()
-        : 'Servicios de Salud Ocupacional';
+    const existing = await prisma.clinicSettings.findUnique({ where: { id: SETTINGS_ID } });
+    const resolvedServiceName =
+      serviceName !== undefined
+        ? typeof serviceName === 'string' && serviceName.trim()
+          ? serviceName.trim()
+          : existing?.serviceName || 'Servicios de Salud Ocupacional'
+        : existing?.serviceName || 'Servicios de Salud Ocupacional';
 
     const settings = await prisma.clinicSettings.upsert({
       where: { id: SETTINGS_ID },
       create: {
         id: SETTINGS_ID,
-        serviceName: cleanServiceName,
+        serviceName: resolvedServiceName,
         address: address ? String(address).trim() : null,
         phone: phone ? String(phone).trim() : null,
         email: email ? String(email).trim().toLowerCase() : null,
         consentTemplate: consentTemplate ? String(consentTemplate).trim() : null,
       },
       update: {
-        serviceName: cleanServiceName,
+        serviceName: resolvedServiceName,
         address: address !== undefined ? (address ? String(address).trim() : null) : undefined,
         phone: phone !== undefined ? (phone ? String(phone).trim() : null) : undefined,
         email: email !== undefined ? (email ? String(email).trim().toLowerCase() : null) : undefined,

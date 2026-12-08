@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   Stethoscope,
@@ -21,6 +21,7 @@ import {
   Stamp,
 } from 'lucide-vue-next';
 import { useDoctorStore, type Doctor } from '../stores/doctors';
+import api from '../services/api';
 import { Card, CardContent } from '../components/ui/card';
 import Button from '../components/ui/Button.vue';
 import Input from '../components/ui/Input.vue';
@@ -54,12 +55,14 @@ const removeWitness = ref(false);
 const signatureFile = ref<File | null>(null);
 const signaturePreviewUrl = ref<string | null>(null);
 const currentSignatureUrl = ref<string | null>(null);
+const hadInitialSignature = ref(false);
 const signatureInputRef = ref<HTMLInputElement | null>(null);
 const removeSignature = ref(false);
 
 const stampFile = ref<File | null>(null);
 const stampPreviewUrl = ref<string | null>(null);
 const currentStampUrl = ref<string | null>(null);
+const hadInitialStamp = ref(false);
 const stampInputRef = ref<HTMLInputElement | null>(null);
 const removeStamp = ref(false);
 
@@ -74,11 +77,14 @@ const removeExistingWitness = () => {
   removeWitness.value = true;
 };
 
-const clearSelectedSignature = () => {
+const clearSelectedSignature = (markRemovedIfCleared = false) => {
   signatureFile.value = null;
   if (signaturePreviewUrl.value) URL.revokeObjectURL(signaturePreviewUrl.value);
   signaturePreviewUrl.value = null;
   if (signatureInputRef.value) signatureInputRef.value.value = '';
+  if (markRemovedIfCleared && !currentSignatureUrl.value && hadInitialSignature.value) {
+    removeSignature.value = true;
+  }
 };
 
 const removeExistingSignature = () => {
@@ -86,17 +92,25 @@ const removeExistingSignature = () => {
   removeSignature.value = true;
 };
 
-const clearSelectedStamp = () => {
+const clearSelectedStamp = (markRemovedIfCleared = false) => {
   stampFile.value = null;
   if (stampPreviewUrl.value) URL.revokeObjectURL(stampPreviewUrl.value);
   stampPreviewUrl.value = null;
   if (stampInputRef.value) stampInputRef.value.value = '';
+  if (markRemovedIfCleared && !currentStampUrl.value && hadInitialStamp.value) {
+    removeStamp.value = true;
+  }
 };
 
 const removeExistingStamp = () => {
   currentStampUrl.value = null;
   removeStamp.value = true;
 };
+
+onBeforeUnmount(() => {
+  if (signaturePreviewUrl.value) URL.revokeObjectURL(signaturePreviewUrl.value);
+  if (stampPreviewUrl.value) URL.revokeObjectURL(stampPreviewUrl.value);
+});
 
 onMounted(() => {
   doctorStore.fetchDoctors();
@@ -117,9 +131,11 @@ const openCreateModal = () => {
   removeWitness.value = false;
   clearSelectedSignature();
   currentSignatureUrl.value = null;
+  hadInitialSignature.value = false;
   removeSignature.value = false;
   clearSelectedStamp();
   currentStampUrl.value = null;
+  hadInitialStamp.value = false;
   removeStamp.value = false;
   formError.value = '';
   showModal.value = true;
@@ -146,9 +162,11 @@ const openEditModal = (doctor: Doctor) => {
   removeWitness.value = false;
   clearSelectedSignature();
   currentSignatureUrl.value = doctor.signatureUrl || null;
+  hadInitialSignature.value = Boolean(doctor.signatureUrl);
   removeSignature.value = false;
   clearSelectedStamp();
   currentStampUrl.value = doctor.stampUrl || null;
+  hadInitialStamp.value = Boolean(doctor.stampUrl);
   removeStamp.value = false;
   formError.value = '';
   showModal.value = true;
@@ -380,7 +398,12 @@ const handleDelete = async (id: string, doctorName: string) => {
 const getFileUrl = (url: string | null | undefined) => {
   if (!url) return '#';
   if (url.startsWith('http')) return url;
-  return url.startsWith('/') ? url : `/${url}`;
+  const normalized = url.startsWith('/') ? url : `/${url}`;
+  const apiBase = api.defaults.baseURL || '';
+  if (apiBase.startsWith('http')) {
+    return `${apiBase.replace(/\/api\/?$/, '')}${normalized}`;
+  }
+  return normalized;
 };
 </script>
 
@@ -527,7 +550,7 @@ const getFileUrl = (url: string | null | undefined) => {
                         Sello
                       </a>
                     </div>
-                    <span v-if="!doctor.licenseId && !doctor.licenseFileUrl && !doctor.signatureUrl && !doctor.stampUrl" class="text-xs text-muted-foreground italic">Sin credenciales</span>
+                    <span v-if="!doctor.licenseId && !doctor.ssaRegistry && !doctor.licenseFileUrl && !doctor.signatureUrl && !doctor.stampUrl" class="text-xs text-muted-foreground italic">Sin credenciales</span>
                   </td>
                   <td class="px-4 py-3.5">
                     <div v-if="(doctor.companies && doctor.companies.length > 0) || doctor.company" class="flex flex-wrap gap-1.5 max-w-xs">
@@ -749,7 +772,7 @@ const getFileUrl = (url: string | null | undefined) => {
                   <button
                     type="button"
                     class="text-rose-500 hover:underline text-[11px] font-bold cursor-pointer"
-                    @click.stop="signaturePreviewUrl ? clearSelectedSignature() : removeExistingSignature()"
+                    @click.stop="signaturePreviewUrl ? clearSelectedSignature(true) : removeExistingSignature()"
                   >
                     Quitar firma
                   </button>
@@ -786,7 +809,7 @@ const getFileUrl = (url: string | null | undefined) => {
                   <button
                     type="button"
                     class="text-rose-500 hover:underline text-[11px] font-bold cursor-pointer"
-                    @click.stop="stampPreviewUrl ? clearSelectedStamp() : removeExistingStamp()"
+                    @click.stop="stampPreviewUrl ? clearSelectedStamp(true) : removeExistingStamp()"
                   >
                     Quitar sello
                   </button>

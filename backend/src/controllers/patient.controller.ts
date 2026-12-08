@@ -4,6 +4,14 @@ import path from 'path';
 import prisma from '../config/db';
 import { Prisma } from '@prisma/client';
 
+const normalizeTextKey = (raw: string): string =>
+  raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
 const normalizeHeader = (raw: string): string =>
   raw
     .normalize('NFD')
@@ -30,8 +38,8 @@ const parseFlexibleDate = (raw: unknown): Date | null => {
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
     return raw;
   }
-  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 1000 && raw < 100000) {
-    // Fecha serial de Excel (base 1899-12-30)
+  // Seriales de Excel válidos para fechas humanas/laborales (>= 10000 = año 1927, evita confundir años de 4 dígitos)
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 10000 && raw < 100000) {
     const utcMs = Math.round((raw - 25569) * 86400 * 1000);
     const dt = new Date(utcMs);
     return Number.isNaN(dt.getTime()) ? null : dt;
@@ -39,17 +47,16 @@ const parseFlexibleDate = (raw: unknown): Date | null => {
   const str = String(raw).trim();
   if (!str) return null;
 
-  // Serial numérico enviado como string (ej. "34321")
-  if (/^\d{4,6}(\.\d+)?$/.test(str)) {
+  if (/^\d{5}(\.\d+)?$/.test(str)) {
     const num = Number(str);
-    if (num > 1000 && num < 100000) {
+    if (num >= 10000 && num < 100000) {
       const utcMs = Math.round((num - 25569) * 86400 * 1000);
       const dt = new Date(utcMs);
       return Number.isNaN(dt.getTime()) ? null : dt;
     }
   }
 
-  // DD/MM/YYYY o DD-MM-YYYY
+  // DD/MM/YYYY o DD-MM-YYYY con validación estricta anti-rollover (evita 31/02 -> 03/03)
   const dmy = str.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$/);
   if (dmy) {
     const day = Number(dmy[1]);
@@ -58,11 +65,37 @@ const parseFlexibleDate = (raw: unknown): Date | null => {
     if (year < 100) year += year >= 30 ? 1900 : 2000;
     if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
       const dt = new Date(Date.UTC(year, month - 1, day));
-      return Number.isNaN(dt.getTime()) ? null : dt;
+      if (
+        !Number.isNaN(dt.getTime()) &&
+        dt.getUTCFullYear() === year &&
+        dt.getUTCMonth() === month - 1 &&
+        dt.getUTCDate() === day
+      ) {
+        return dt;
+      }
+      return null;
     }
+    return null;
   }
 
   // YYYY-MM-DD o ISO
+  const ymd = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (ymd) {
+    const year = Number(ymd[1]);
+    const month = Number(ymd[2]);
+    const day = Number(ymd[3]);
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    if (
+      !Number.isNaN(dt.getTime()) &&
+      dt.getUTCFullYear() === year &&
+      dt.getUTCMonth() === month - 1 &&
+      dt.getUTCDate() === day
+    ) {
+      return dt;
+    }
+    return null;
+  }
+
   const parsed = new Date(str);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
@@ -77,7 +110,6 @@ const splitFullName = (fullName: string): { firstName: string; lastName: string 
   if (parts.length === 2) {
     return { firstName: parts[0], lastName: parts[1] };
   }
-  // En padrones mexicanos suele venir "APELLIDO_PAT APELLIDO_MAT NOMBRE(S)"
   return {
     lastName: `${parts[0]} ${parts[1]}`.trim(),
     firstName: parts.slice(2).join(' ').trim(),
@@ -88,22 +120,40 @@ const extractCellPrimitive = (val: ExcelJS.CellValue): unknown => {
   if (val === null || val === undefined) return null;
   if (val instanceof Date) return val;
   if (typeof val === 'object') {
-    if ('result' in val && val.result !== undefined) return val.result;
+    if ('error' in val) return null;
+    if ('result' in val && val.result !== undefined) {
+      const r = val.result;
+      if (r instanceof Date || typeof r === 'string' || typeof r === 'number' || typeof r === 'boolean') {
+        return r;
+      }
+      return null;
+    }
     if ('text' in val && typeof val.text === 'string') return val.text;
     if ('richText' in val && Array.isArray(val.richText)) {
       return val.richText.map((rt) => rt.text).join('');
     }
-    if ('hyperlink' in val && 'text' in val) return (val as { text?: string }).text ?? null;
+    if ('hyperlink' in val && 'text' in val && typeof (val as { text?: unknown }).text === 'string') {
+      return (val as { text: string }).text;
+    }
     return null;
   }
   return val;
 };
 
-const parseCsvRows = (content: string): string[][] => {
-  const rows: string[][] = [];
+const detectCsvDelimiter = (content: string): string => {
+  const firstLine = content.split(/\r?\n/, 1)[0] || '';
+  const commas = (firstLine.match(/,/g) || []).length;
+  const semicolons = (firstLine.match(/;/g) || []).length;
+  return semicolons > commas ? ';' : ',';
+};
+
+const parseCsvRows = (content: string): { rowNumber: number; values: unknown[] }[] => {
+  const delimiter = detectCsvDelimiter(content);
+  const rows: { rowNumber: number; values: unknown[] }[] = [];
   let row: string[] = [];
   let field = '';
   let inQuotes = false;
+  let lineNum = 1;
 
   for (let i = 0; i < content.length; i++) {
     const ch = content[i];
@@ -120,29 +170,31 @@ const parseCsvRows = (content: string): string[][] => {
       }
     } else if (ch === '"') {
       inQuotes = true;
-    } else if (ch === ',' || ch === ';') {
+    } else if (ch === delimiter) {
       row.push(field.trim());
       field = '';
     } else if (ch === '\r' && next === '\n') {
       row.push(field.trim());
-      rows.push(row);
+      if (row.some((cell) => cell !== '')) rows.push({ rowNumber: lineNum, values: row });
       row = [];
       field = '';
+      lineNum++;
       i++;
     } else if (ch === '\n' || ch === '\r') {
       row.push(field.trim());
-      rows.push(row);
+      if (row.some((cell) => cell !== '')) rows.push({ rowNumber: lineNum, values: row });
       row = [];
       field = '';
+      lineNum++;
     } else {
       field += ch;
     }
   }
   if (field.length > 0 || row.length > 0) {
     row.push(field.trim());
-    rows.push(row);
+    if (row.some((cell) => cell !== '')) rows.push({ rowNumber: lineNum, values: row });
   }
-  return rows.filter((r) => r.some((cell) => cell !== ''));
+  return rows;
 };
 
 type ColumnRole =
@@ -240,20 +292,20 @@ interface ParsedImportRow {
 }
 
 const detectHeaderAndParseMatrix = (
-  matrix: unknown[][]
+  matrix: { rowNumber: number; values: unknown[] }[]
 ): {
   headerRowIndex: number;
   detectedColumns: Record<string, string>;
   rows: ParsedImportRow[];
   errors: { row: number; reason: string }[];
 } => {
-  let bestHeaderIdx = -1;
+  let bestHeaderPos = -1;
   let bestMap = new Map<ColumnRole, number>();
   let bestScore = 0;
 
   const maxScan = Math.min(matrix.length, 12);
   for (let i = 0; i < maxScan; i++) {
-    const row = matrix[i] || [];
+    const row = matrix[i]?.values || [];
     const candidateMap = new Map<ColumnRole, number>();
     row.forEach((cell, colIdx) => {
       if (cell === null || cell === undefined) return;
@@ -270,12 +322,12 @@ const detectHeaderAndParseMatrix = (
     const score = candidateMap.size + (hasName ? 2 : 0);
     if (hasName && score > bestScore) {
       bestScore = score;
-      bestHeaderIdx = i;
+      bestHeaderPos = i;
       bestMap = candidateMap;
     }
   }
 
-  if (bestHeaderIdx === -1) {
+  if (bestHeaderPos === -1) {
     return {
       headerRowIndex: -1,
       detectedColumns: {},
@@ -290,7 +342,7 @@ const detectHeaderAndParseMatrix = (
     };
   }
 
-  const headerRow = matrix[bestHeaderIdx] || [];
+  const headerRow = matrix[bestHeaderPos].values;
   const detectedColumns: Record<string, string> = {};
   bestMap.forEach((colIdx, role) => {
     detectedColumns[role] = String(headerRow[colIdx] ?? '');
@@ -299,8 +351,8 @@ const detectHeaderAndParseMatrix = (
   const rows: ParsedImportRow[] = [];
   const errors: { row: number; reason: string }[] = [];
 
-  for (let r = bestHeaderIdx + 1; r < matrix.length; r++) {
-    const rawRow = matrix[r] || [];
+  for (let r = bestHeaderPos + 1; r < matrix.length; r++) {
+    const { rowNumber, values: rawRow } = matrix[r];
     const hasAnyValue = rawRow.some((cell) => cell !== null && cell !== undefined && String(cell).trim() !== '');
     if (!hasAnyValue) continue;
 
@@ -345,21 +397,20 @@ const detectHeaderAndParseMatrix = (
     }
 
     if (!firstName && !lastName) {
-      errors.push({ row: r + 1, reason: 'Fila omitida: sin nombre del empleado.' });
+      errors.push({ row: rowNumber, reason: 'Fila omitida: sin nombre del empleado.' });
       continue;
     }
 
-    // Evitar filas totales o subtítulos al final de la hoja
     const combinedUpper = `${firstName} ${lastName}`.toUpperCase();
     if (/^(TOTAL|SUBTOTAL|PROGRAMADAS|AREA|PLAN)$/.test(combinedUpper.trim())) {
       continue;
     }
 
     rows.push({
-      rowNumber: r + 1,
+      rowNumber,
       employeeNumber: getStr('employeeNumber'),
       firstName: firstName || lastName,
-      lastName: lastName || '',
+      lastName: firstName ? lastName : '',
       gender: normalizeGender(getVal('gender')),
       dateOfBirth: parseFlexibleDate(getVal('dateOfBirth')),
       hireDate: parseFlexibleDate(getVal('hireDate')),
@@ -370,7 +421,7 @@ const detectHeaderAndParseMatrix = (
     });
   }
 
-  return { headerRowIndex: bestHeaderIdx + 1, detectedColumns, rows, errors };
+  return { headerRowIndex: matrix[bestHeaderPos].rowNumber, detectedColumns, rows, errors };
 };
 
 export const getPatients = async (req: Request, res: Response): Promise<void> => {
@@ -474,6 +525,17 @@ export const createPatient = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
+    const parsedDob = dateOfBirth ? parseFlexibleDate(dateOfBirth) : null;
+    if (dateOfBirth && !parsedDob) {
+      res.status(400).json({ message: 'La fecha de nacimiento no tiene un formato válido' });
+      return;
+    }
+    const parsedHire = hireDate ? parseFlexibleDate(hireDate) : null;
+    if (hireDate && !parsedHire) {
+      res.status(400).json({ message: 'La fecha de ingreso no tiene un formato válido' });
+      return;
+    }
+
     const company = await prisma.company.findUnique({ where: { id: companyId } });
     if (!company) {
       res.status(404).json({ message: 'La empresa seleccionada no existe' });
@@ -487,8 +549,8 @@ export const createPatient = async (req: Request, res: Response): Promise<void> 
         email: email ? String(email).trim().toLowerCase() : null,
         phone: phone ? String(phone).trim() : null,
         gender: normalizeGender(gender),
-        dateOfBirth: parseFlexibleDate(dateOfBirth),
-        hireDate: parseFlexibleDate(hireDate),
+        dateOfBirth: parsedDob,
+        hireDate: parsedHire,
         employeeNumber: employeeNumber ? String(employeeNumber).trim() : null,
         workArea: workArea ? String(workArea).trim() : null,
         jobTitle: jobTitle ? String(jobTitle).trim() : null,
@@ -530,6 +592,47 @@ export const updatePatient = async (req: Request, res: Response): Promise<void> 
       companyId,
     } = req.body;
 
+    if (firstName !== undefined && (typeof firstName !== 'string' || !firstName.trim())) {
+      res.status(400).json({ message: 'El nombre del paciente no puede quedar vacío' });
+      return;
+    }
+
+    if (companyId !== undefined && companyId !== existing.companyId) {
+      const targetCompany = await prisma.company.findUnique({ where: { id: String(companyId) } });
+      if (!targetCompany) {
+        res.status(404).json({ message: 'La empresa seleccionada no existe' });
+        return;
+      }
+    }
+
+    let resolvedDob = existing.dateOfBirth;
+    if (dateOfBirth !== undefined) {
+      if (dateOfBirth === null || dateOfBirth === '') {
+        resolvedDob = null;
+      } else {
+        const parsed = parseFlexibleDate(dateOfBirth);
+        if (!parsed) {
+          res.status(400).json({ message: 'La fecha de nacimiento no tiene un formato válido' });
+          return;
+        }
+        resolvedDob = parsed;
+      }
+    }
+
+    let resolvedHireDate = existing.hireDate;
+    if (hireDate !== undefined) {
+      if (hireDate === null || hireDate === '') {
+        resolvedHireDate = null;
+      } else {
+        const parsed = parseFlexibleDate(hireDate);
+        if (!parsed) {
+          res.status(400).json({ message: 'La fecha de ingreso no tiene un formato válido' });
+          return;
+        }
+        resolvedHireDate = parsed;
+      }
+    }
+
     const updated = await prisma.patient.update({
       where: { id },
       data: {
@@ -538,8 +641,8 @@ export const updatePatient = async (req: Request, res: Response): Promise<void> 
         email: email !== undefined ? (email ? String(email).trim().toLowerCase() : null) : existing.email,
         phone: phone !== undefined ? (phone ? String(phone).trim() : null) : existing.phone,
         gender: gender !== undefined ? normalizeGender(gender) : existing.gender,
-        dateOfBirth: dateOfBirth !== undefined ? parseFlexibleDate(dateOfBirth) : existing.dateOfBirth,
-        hireDate: hireDate !== undefined ? parseFlexibleDate(hireDate) : existing.hireDate,
+        dateOfBirth: resolvedDob,
+        hireDate: resolvedHireDate,
         employeeNumber:
           employeeNumber !== undefined
             ? employeeNumber
@@ -548,7 +651,7 @@ export const updatePatient = async (req: Request, res: Response): Promise<void> 
             : existing.employeeNumber,
         workArea: workArea !== undefined ? (workArea ? String(workArea).trim() : null) : existing.workArea,
         jobTitle: jobTitle !== undefined ? (jobTitle ? String(jobTitle).trim() : null) : existing.jobTitle,
-        companyId: companyId !== undefined ? companyId : existing.companyId,
+        companyId: companyId !== undefined ? String(companyId) : existing.companyId,
       },
       include: {
         company: { select: { id: true, name: true } },
@@ -614,10 +717,13 @@ export const importPatientsFromSpreadsheet = async (req: Request, res: Response)
     const ext = path.extname(req.file.originalname).toLowerCase();
     let availableSheets: string[] = [];
     let selectedSheetName = 'CSV';
-    let matrix: unknown[][] = [];
+    let matrix: { rowNumber: number; values: unknown[] }[] = [];
 
     if (ext === '.csv') {
-      const text = req.file.buffer.toString('utf-8').replace(/^\uFEFF/, '');
+      let text = req.file.buffer.toString('utf-8').replace(/^\uFEFF/, '');
+      if (text.includes('\uFFFD')) {
+        text = req.file.buffer.toString('latin1');
+      }
       matrix = parseCsvRows(text);
       availableSheets = ['CSV'];
     } else {
@@ -626,9 +732,14 @@ export const importPatientsFromSpreadsheet = async (req: Request, res: Response)
         req.file.buffer.byteOffset,
         req.file.buffer.byteOffset + req.file.buffer.byteLength
       ) as ArrayBuffer;
-      await workbook.xlsx.load(arrayBuf);
-      availableSheets = workbook.worksheets.map((ws) => ws.name);
+      try {
+        await workbook.xlsx.load(arrayBuf);
+      } catch {
+        res.status(400).json({ message: 'El archivo .xlsx está corrupto o no es un libro de Excel válido.' });
+        return;
+      }
 
+      availableSheets = workbook.worksheets.map((ws) => ws.name);
       if (availableSheets.length === 0) {
         res.status(400).json({ message: 'El archivo Excel no contiene hojas de cálculo.' });
         return;
@@ -645,7 +756,6 @@ export const importPatientsFromSpreadsheet = async (req: Request, res: Response)
           return;
         }
       } else {
-        // Priorizar hojas orientadas a audiometrías/empleados si existen
         const preferred = workbook.worksheets.find((ws) =>
           /audiom|empleado|paciente|plantilla|personal/i.test(ws.name)
         );
@@ -658,7 +768,7 @@ export const importPatientsFromSpreadsheet = async (req: Request, res: Response)
         for (let col = 1; col <= row.cellCount; col++) {
           values.push(extractCellPrimitive(row.getCell(col).value));
         }
-        matrix.push(values);
+        matrix.push({ rowNumber: row.number, values });
       });
     }
 
@@ -689,7 +799,6 @@ export const importPatientsFromSpreadsheet = async (req: Request, res: Response)
       return;
     }
 
-    // Cargar pacientes existentes de la empresa en memoria para deduplicación eficiente
     const existingPatients = await prisma.patient.findMany({
       where: { companyId },
       select: { id: true, employeeNumber: true, firstName: true, lastName: true },
@@ -702,7 +811,7 @@ export const importPatientsFromSpreadsheet = async (req: Request, res: Response)
       if (p.employeeNumber) {
         byEmployeeNumber.set(p.employeeNumber.trim().toLowerCase(), p.id);
       }
-      const key = `${p.firstName} ${p.lastName}`.replace(/\s+/g, ' ').trim().toLowerCase();
+      const key = normalizeTextKey(`${p.firstName} ${p.lastName}`);
       if (key) {
         byFullName.set(key, p.id);
       }
@@ -713,12 +822,12 @@ export const importPatientsFromSpreadsheet = async (req: Request, res: Response)
     let skipped = 0;
     const importErrors = [...parsed.errors];
 
-    // Deduplicar dentro del mismo archivo (última fila prevalece)
+    // Deduplicar dentro del mismo archivo (prevalece la primera aparición por ficha o nombre)
     const seenInFile = new Set<string>();
 
     for (const item of parsed.rows) {
       const empKey = item.employeeNumber ? item.employeeNumber.trim().toLowerCase() : null;
-      const nameKey = `${item.firstName} ${item.lastName}`.replace(/\s+/g, ' ').trim().toLowerCase();
+      const nameKey = normalizeTextKey(`${item.firstName} ${item.lastName}`);
       const dedupeKey = empKey ? `emp:${empKey}` : `name:${nameKey}`;
 
       if (seenInFile.has(dedupeKey)) {
@@ -770,8 +879,11 @@ export const importPatientsFromSpreadsheet = async (req: Request, res: Response)
           created++;
         }
       } catch (rowErr: unknown) {
-        const reason = rowErr instanceof Error ? rowErr.message : 'Error al persistir registro';
-        importErrors.push({ row: item.rowNumber, reason });
+        console.error(`Error importing patient row ${item.rowNumber}:`, rowErr);
+        importErrors.push({
+          row: item.rowNumber,
+          reason: 'No se pudo guardar el registro por un error de validación o integridad.',
+        });
       }
     }
 

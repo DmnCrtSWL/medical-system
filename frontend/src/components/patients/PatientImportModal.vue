@@ -89,8 +89,22 @@ watch(
   }
 );
 
+watch(
+  () => props.companies,
+  (list) => {
+    if (props.open && !selectedCompanyId.value && list.length > 0) {
+      selectedCompanyId.value = props.defaultCompanyId || list[0].id;
+    }
+  },
+  { deep: true }
+);
+
 const runPreview = async (sheetOverride?: string) => {
-  if (!selectedFile.value || !selectedCompanyId.value) return;
+  if (!selectedFile.value) return;
+  if (!selectedCompanyId.value) {
+    errorMessage.value = 'Selecciona primero la empresa cliente destino antes de cargar el archivo.';
+    return;
+  }
   isPreviewing.value = true;
   errorMessage.value = '';
   importResult.value = null;
@@ -335,6 +349,18 @@ const formatDate = (iso?: string | null) => {
             </tbody>
           </table>
         </div>
+        <!-- Alertas de filas omitidas en vista previa -->
+        <div
+          v-if="preview.errors.length > 0"
+          class="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs space-y-1 max-h-28 overflow-y-auto"
+        >
+          <p class="font-bold">Filas con observaciones ({{ preview.errorCount }}):</p>
+          <ul class="list-disc pl-4 space-y-0.5">
+            <li v-for="e in preview.errors" :key="`${e.row}-${e.reason}`">
+              Fila {{ e.row }}: {{ e.reason }}
+            </li>
+          </ul>
+        </div>
       </div>
 
       <!-- Resultado final -->
@@ -360,6 +386,17 @@ const formatDate = (iso?: string | null) => {
             Omitidos / Alertas
           </div>
         </div>
+        <div
+          v-if="importResult.errors.length > 0"
+          class="mt-2 p-2.5 rounded-xl bg-card/80 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs max-h-28 overflow-y-auto"
+        >
+          <p class="font-bold mb-1">Detalle de alertas ({{ importResult.errorCount }}):</p>
+          <ul class="list-disc pl-4 space-y-0.5">
+            <li v-for="e in importResult.errors" :key="`${e.row}-${e.reason}`">
+              Fila {{ e.row }}: {{ e.reason }}
+            </li>
+          </ul>
+        </div>
       </div>
 
       <!-- Acciones -->
@@ -370,7 +407,7 @@ const formatDate = (iso?: string | null) => {
         <Button
           v-if="!importResult"
           class="bg-mint-500 hover:bg-mint-600 text-white font-bold rounded-xl cursor-pointer"
-          :disabled="!preview || preview.totalRows === 0 || !selectedCompanyId || isImporting"
+          :disabled="!preview || preview.totalRows === 0 || !selectedCompanyId || isPreviewing || isImporting"
           @click="confirmImport"
         >
           {{ isImporting ? 'Importando empleados...' : `Importar ${preview?.totalRows || 0} Empleados` }}

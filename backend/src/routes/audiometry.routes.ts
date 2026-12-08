@@ -5,6 +5,7 @@ import {
   createAudiometry,
   updateAudiometry,
   deleteAudiometry,
+  evaluateAudiometryThresholds,
 } from '../controllers/audiometry.controller';
 import { authenticateToken, authorizeRole } from '../middlewares/auth.middleware';
 
@@ -13,6 +14,7 @@ const router = Router();
 router.use(authenticateToken);
 
 router.get('/', getAudiometries);
+router.post('/evaluate', authorizeRole(['ADMIN', 'OPERATIVE', 'DOCTOR']), evaluateAudiometryThresholds);
 router.get('/:id', getAudiometryById);
 router.post('/', authorizeRole(['ADMIN', 'OPERATIVE', 'DOCTOR']), createAudiometry);
 router.put('/:id', authorizeRole(['ADMIN', 'OPERATIVE', 'DOCTOR']), updateAudiometry);

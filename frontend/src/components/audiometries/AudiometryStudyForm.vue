@@ -12,11 +12,14 @@ import {
   Stethoscope,
   Sliders,
   Activity,
+  Sparkles,
+  RotateCcw,
 } from 'lucide-vue-next';
 import Button from '../ui/Button.vue';
 import Input from '../ui/Input.vue';
 import ThresholdMatrixInput from './ThresholdMatrixInput.vue';
 import AudiogramChart from './AudiogramChart.vue';
+import { evaluateAudiometry } from '../../lib/audiometryEngine';
 import api from '../../services/api';
 import type { Company } from '../../stores/companies';
 import type { Doctor } from '../../stores/doctors';
@@ -74,6 +77,38 @@ const descriptionLeft = ref('');
 const diagnosisRight = ref('');
 const diagnosisLeft = ref('');
 const recommendations = ref('');
+const isManuallyEdited = ref(false);
+
+const liveEvaluation = computed(() =>
+  evaluateAudiometry(thresholdsRight.value, thresholdsLeft.value)
+);
+
+const applyAutoEvaluation = () => {
+  const ev = liveEvaluation.value;
+  diagnosisRight.value = ev.right.diagnosis;
+  diagnosisLeft.value = ev.left.diagnosis;
+  descriptionRight.value = ev.right.description;
+  descriptionLeft.value = ev.left.description;
+  recommendations.value = ev.recommendations;
+  isManuallyEdited.value = false;
+};
+
+watch(
+  [thresholdsRight, thresholdsLeft],
+  () => {
+    if (!isManuallyEdited.value) {
+      applyAutoEvaluation();
+    }
+  },
+  { deep: true }
+);
+
+const severityBadgeClass = (severity: number) => {
+  if (severity === 0) return 'bg-mint-500/15 text-mint-700 dark:text-mint-300 border-mint-500/30';
+  if (severity === 1) return 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
+  if (severity === 2) return 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30';
+  return 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30';
+};
 
 const isSubmitting = ref(false);
 const formError = ref('');
@@ -202,6 +237,9 @@ const hydrateForm = async () => {
     diagnosisRight.value = s.diagnosisRight || '';
     diagnosisLeft.value = s.diagnosisLeft || '';
     recommendations.value = s.recommendations || '';
+    isManuallyEdited.value = Boolean(
+      s.diagnosisRight || s.diagnosisLeft || s.descriptionRight || s.descriptionLeft || s.recommendations
+    );
   } else {
     companyId.value = props.companies[0]?.id || '';
     selectedPatientId.value = '';
@@ -220,6 +258,7 @@ const hydrateForm = async () => {
     diagnosisRight.value = '';
     diagnosisLeft.value = '';
     recommendations.value = '';
+    isManuallyEdited.value = false;
     if (companyId.value) {
       await loadPatientsForCompany(companyId.value);
     }
@@ -610,6 +649,98 @@ const handleSave = async () => {
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
             <AudiogramChart ear="right" :thresholds="thresholdsRight" />
             <AudiogramChart ear="left" :thresholds="thresholdsLeft" />
+          </div>
+        </section>
+
+        <!-- SECCIÓN 5: Interpretación, Diagnóstico y Recomendaciones Automáticas -->
+        <section class="p-5 rounded-2xl bg-muted/40 border border-border space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-sm font-extrabold text-foreground">
+              <Sparkles class="w-4 h-4 text-mint-600" />
+              <span>5. Interpretación, Diagnóstico y Recomendaciones (BIAP / NOM-011)</span>
+            </div>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-mint-500/10 text-mint-700 dark:text-mint-300 hover:bg-mint-500/20 cursor-pointer transition-colors"
+              @click="applyAutoEvaluation"
+            >
+              <RotateCcw class="w-3.5 h-3.5" /> Recalcular automático
+            </button>
+          </div>
+
+          <div
+            v-if="liveEvaluation.right.measuredCount > 0 || liveEvaluation.left.measuredCount > 0"
+            class="flex flex-wrap gap-2"
+          >
+            <span
+              v-if="liveEvaluation.right.measuredCount > 0"
+              class="px-3 py-1 rounded-xl text-xs font-bold border"
+              :class="severityBadgeClass(liveEvaluation.right.severity)"
+            >
+              OD: {{ liveEvaluation.right.diagnosis }}
+            </span>
+            <span
+              v-if="liveEvaluation.left.measuredCount > 0"
+              class="px-3 py-1 rounded-xl text-xs font-bold border"
+              :class="severityBadgeClass(liveEvaluation.left.severity)"
+            >
+              OI: {{ liveEvaluation.left.diagnosis }}
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Diagnóstico Oído Derecho (OD)</label>
+              <Input
+                v-model="diagnosisRight"
+                placeholder="Se calcula automáticamente al ingresar umbrales"
+                class="rounded-xl"
+                @input="isManuallyEdited = true"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Diagnóstico Oído Izquierdo (OI)</label>
+              <Input
+                v-model="diagnosisLeft"
+                placeholder="Se calcula automáticamente al ingresar umbrales"
+                class="rounded-xl"
+                @input="isManuallyEdited = true"
+              />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Descripción Gráfica OD</label>
+              <textarea
+                v-model="descriptionRight"
+                rows="3"
+                placeholder="Interpretación descriptiva de oído derecho..."
+                class="w-full bg-card border border-border rounded-xl p-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-mint-500"
+                @input="isManuallyEdited = true"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Descripción Gráfica OI</label>
+              <textarea
+                v-model="descriptionLeft"
+                rows="3"
+                placeholder="Interpretación descriptiva de oído izquierdo..."
+                class="w-full bg-card border border-border rounded-xl p-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-mint-500"
+                @input="isManuallyEdited = true"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Recomendaciones Médicas</label>
+            <textarea
+              v-model="recommendations"
+              rows="2"
+              placeholder="Recomendaciones según severidad clínica..."
+              class="w-full bg-card border border-border rounded-xl p-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-mint-500"
+              @input="isManuallyEdited = true"
+            />
           </div>
         </section>
 

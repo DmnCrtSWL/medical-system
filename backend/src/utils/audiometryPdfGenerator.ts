@@ -259,8 +259,8 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     const diagLeft = data.diagnosisLeft || fallbackEval.left.diagnosis;
     const recs = data.recommendations || fallbackEval.recommendations;
 
-    // ─── ENCABEZADO ────────────────────────────────────────────────────────────
-    const headerH = 48;
+    // ─── ENCABEZADO COLABORATIVO (TÍTULO + LOCKUP DUAL DE LOGOS) ──────────────
+    const headerH = 54;
     doc.roundedRect(margin, margin, contentW, headerH, 8).fill('#0B1F44');
     // Filete dorado corporativo inferior del membrete
     doc.rect(margin + 10, margin + headerH - 2, contentW - 20, 2).fill('#C8942A');
@@ -268,64 +268,101 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     const clinicLogoPath = resolveSafeUploadImage(data.clinicSettings?.logoUrl, '/uploads/logos/', 'logos');
     const companyLogoPath = resolveSafeUploadImage(data.company?.logoUrl, '/uploads/logos/', 'logos');
 
-    let titleX = margin + 14;
-    if (clinicLogoPath) {
-      doc.roundedRect(margin + 8, margin + 6, 56, 36, 6).fill('#FFFFFF');
-      try {
-        doc.image(clinicLogoPath, margin + 11, margin + 8, {
-          fit: [50, 32],
-          align: 'center',
-          valign: 'center',
-        });
-        titleX = margin + 72;
-      } catch {
-        // Ignorar logo incompatible
-      }
-    }
+    const titleX = margin + 14;
+    let textMaxW = contentW - 28;
 
-    let dateRightEdge = margin + contentW - 14;
-    if (companyLogoPath) {
-      const boxW = 64;
-      const boxX = margin + contentW - boxW - 8;
-      doc.roundedRect(boxX, margin + 6, boxW, 36, 6).fill('#FFFFFF');
+    const pillH = 40;
+    const pillY = margin + 6;
+    const slotW = 64;
+    const slotH = 34;
+
+    if (clinicLogoPath && companyLogoPath) {
+      // Lockup colaborativo equilibrado: ambos logos al mismo nivel con divisor sutil
+      const dividerGap = 12;
+      const padX = 8;
+      const pillW = padX * 2 + slotW * 2 + dividerGap;
+      const pillX = margin + contentW - pillW - 8;
+
+      doc.roundedRect(pillX, pillY, pillW, pillH, 7).fill('#FFFFFF');
+      // Divisor vertical sutil entre proveedor y empresa cliente
+      const dividerX = pillX + padX + slotW + dividerGap / 2;
+      doc
+        .save()
+        .strokeColor('#CBD5E1')
+        .lineWidth(0.75)
+        .moveTo(dividerX, pillY + 7)
+        .lineTo(dividerX, pillY + pillH - 7)
+        .stroke()
+        .restore();
+
       try {
-        doc.image(companyLogoPath, boxX + 3, margin + 8, {
-          fit: [boxW - 6, 32],
+        doc.image(clinicLogoPath, pillX + padX, pillY + (pillH - slotH) / 2, {
+          fit: [slotW, slotH],
           align: 'center',
           valign: 'center',
         });
-        dateRightEdge = boxX - 10;
       } catch {
         // Ignorar logo incompatible
       }
+      try {
+        doc.image(companyLogoPath, dividerX + dividerGap / 2, pillY + (pillH - slotH) / 2, {
+          fit: [slotW, slotH],
+          align: 'center',
+          valign: 'center',
+        });
+      } catch {
+        // Ignorar logo incompatible
+      }
+      textMaxW = pillX - titleX - 12;
+    } else if (clinicLogoPath || companyLogoPath) {
+      const singleLogo = clinicLogoPath || companyLogoPath;
+      const pillW = slotW + 16;
+      const pillX = margin + contentW - pillW - 8;
+      doc.roundedRect(pillX, pillY, pillW, pillH, 7).fill('#FFFFFF');
+      if (singleLogo) {
+        try {
+          doc.image(singleLogo, pillX + 8, pillY + (pillH - slotH) / 2, {
+            fit: [slotW, slotH],
+            align: 'center',
+            valign: 'center',
+          });
+        } catch {
+          // Ignorar logo incompatible
+        }
+      }
+      textMaxW = pillX - titleX - 12;
     }
 
     doc
       .font('Helvetica-Bold')
       .fontSize(13.5)
       .fillColor('#FFFFFF')
-      .text('EXAMEN AUDIOMÉTRICO', titleX, margin + 10, { lineBreak: false });
+      .text('EXAMEN AUDIOMÉTRICO', titleX, margin + 8, {
+        width: Math.max(160, textMaxW),
+        ellipsis: true,
+        lineBreak: false,
+      });
     doc
-      .font('Helvetica')
-      .fontSize(7.8)
+      .font('Helvetica-Bold')
+      .fontSize(7.6)
       .fillColor('#E0BC6B')
       .text(
         (data.clinicSettings?.serviceName || 'SERVICIOS DE SALUD OCUPACIONAL').toUpperCase(),
         titleX,
-        margin + 28,
-        { width: Math.max(120, dateRightEdge - titleX - 120), ellipsis: true, lineBreak: false }
+        margin + 25,
+        { width: Math.max(160, textMaxW), ellipsis: true, lineBreak: false }
       );
     doc
-      .font('Helvetica-Bold')
-      .fontSize(8)
-      .fillColor('#FFFFFF')
-      .text(`Fecha: ${formatEsDate(data.studyDate)}`, dateRightEdge - 155, margin + 19, {
-        width: 155,
-        align: 'right',
+      .font('Helvetica')
+      .fontSize(7.6)
+      .fillColor('#CBD5E1')
+      .text(`Fecha de estudio: ${formatEsDate(data.studyDate)}`, titleX, margin + 37, {
+        width: Math.max(160, textMaxW),
+        ellipsis: true,
         lineBreak: false,
       });
 
-    let y = margin + 56;
+    let y = margin + headerH + 8;
 
     // ─── FICHA DE IDENTIFICACIÓN ───────────────────────────────────────────────
     const fullName = `${data.patient.firstName} ${data.patient.lastName}`.trim().toUpperCase();

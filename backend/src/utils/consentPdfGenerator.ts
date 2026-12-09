@@ -99,59 +99,99 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
     const margin = 48;
     const contentW = doc.page.width - margin * 2;
 
-    // Encabezado con soporte de logos
-    doc.roundedRect(margin, margin, contentW, 52, 8).fill('#0B1F44');
+    // Encabezado colaborativo con lockup dual de logos al mismo nivel
+    const headerH = 54;
+    doc.roundedRect(margin, margin, contentW, headerH, 8).fill('#0B1F44');
     // Filete dorado corporativo inferior del membrete
-    doc.rect(margin + 10, margin + 50, contentW - 20, 2).fill('#C8942A');
+    doc.rect(margin + 10, margin + headerH - 2, contentW - 20, 2).fill('#C8942A');
 
     const clinicLogoPath = resolveSafeLogo(data.clinicSettings?.logoUrl);
     const companyLogoPath = resolveSafeLogo(data.company?.logoUrl);
 
-    let titleX = margin + 16;
-    if (clinicLogoPath) {
-      doc.roundedRect(margin + 8, margin + 7, 56, 38, 6).fill('#FFFFFF');
-      try {
-        doc.image(clinicLogoPath, margin + 11, margin + 9, { fit: [50, 34], align: 'center', valign: 'center' });
-        titleX = margin + 72;
-      } catch {
-        // Ignorar
-      }
-    }
+    const titleX = margin + 14;
+    let textMaxW = contentW - 28;
 
-    let titleRightEdge = margin + contentW - 14;
-    if (companyLogoPath) {
-      const boxW = 64;
-      const boxX = margin + contentW - boxW - 8;
-      doc.roundedRect(boxX, margin + 7, boxW, 38, 6).fill('#FFFFFF');
+    const pillH = 40;
+    const pillY = margin + 6;
+    const slotW = 60;
+    const slotH = 34;
+
+    if (clinicLogoPath && companyLogoPath) {
+      const dividerGap = 12;
+      const padX = 8;
+      const pillW = padX * 2 + slotW * 2 + dividerGap;
+      const pillX = margin + contentW - pillW - 8;
+
+      doc.roundedRect(pillX, pillY, pillW, pillH, 7).fill('#FFFFFF');
+      const dividerX = pillX + padX + slotW + dividerGap / 2;
+      doc
+        .save()
+        .strokeColor('#CBD5E1')
+        .lineWidth(0.75)
+        .moveTo(dividerX, pillY + 7)
+        .lineTo(dividerX, pillY + pillH - 7)
+        .stroke()
+        .restore();
+
       try {
-        doc.image(companyLogoPath, boxX + 3, margin + 9, { fit: [boxW - 6, 34], align: 'center', valign: 'center' });
-        titleRightEdge = boxX - 10;
+        doc.image(clinicLogoPath, pillX + padX, pillY + (pillH - slotH) / 2, {
+          fit: [slotW, slotH],
+          align: 'center',
+          valign: 'center',
+        });
       } catch {
         // Ignorar
       }
+      try {
+        doc.image(companyLogoPath, dividerX + dividerGap / 2, pillY + (pillH - slotH) / 2, {
+          fit: [slotW, slotH],
+          align: 'center',
+          valign: 'center',
+        });
+      } catch {
+        // Ignorar
+      }
+      textMaxW = pillX - titleX - 12;
+    } else if (clinicLogoPath || companyLogoPath) {
+      const singleLogo = clinicLogoPath || companyLogoPath;
+      const pillW = slotW + 16;
+      const pillX = margin + contentW - pillW - 8;
+      doc.roundedRect(pillX, pillY, pillW, pillH, 7).fill('#FFFFFF');
+      if (singleLogo) {
+        try {
+          doc.image(singleLogo, pillX + 8, pillY + (pillH - slotH) / 2, {
+            fit: [slotW, slotH],
+            align: 'center',
+            valign: 'center',
+          });
+        } catch {
+          // Ignorar
+        }
+      }
+      textMaxW = pillX - titleX - 12;
     }
 
     doc
       .font('Helvetica-Bold')
-      .fontSize(12.5)
+      .fontSize(12)
       .fillColor('#FFFFFF')
       .text('CONSENTIMIENTO INFORMADO — AUDIOMETRÍA', titleX, margin + 12, {
-        width: Math.max(150, titleRightEdge - titleX),
+        width: Math.max(150, textMaxW),
         lineBreak: false,
         ellipsis: true,
       });
     doc
-      .font('Helvetica')
-      .fontSize(8.2)
+      .font('Helvetica-Bold')
+      .fontSize(7.8)
       .fillColor('#E0BC6B')
       .text(
         (data.clinicSettings?.serviceName || 'SERVICIOS DE SALUD OCUPACIONAL').toUpperCase(),
         titleX,
         margin + 31,
-        { width: Math.max(150, titleRightEdge - titleX), lineBreak: false, ellipsis: true }
+        { width: Math.max(150, textMaxW), lineBreak: false, ellipsis: true }
       );
 
-    let y = margin + 68;
+    let y = margin + headerH + 14;
 
     // Datos del trabajador
     const fullName = `${data.patient.firstName} ${data.patient.lastName}`.trim().toUpperCase();

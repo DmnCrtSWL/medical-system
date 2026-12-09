@@ -243,7 +243,8 @@ export const downloadConsentPdf = async (req: Request, res: Response): Promise<v
     const dateTag = consent.signedAt.toISOString().slice(0, 10);
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="consentimiento-${safeTag}-${dateTag}.pdf"`);
+    res.setHeader('Content-Disposition', `inline; filename="consentimiento-${safeTag}-${dateTag}.pdf"`);
+    res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
     res.setHeader('Content-Length', pdfBuffer.length);
     res.status(200).send(pdfBuffer);
   } catch (error: unknown) {

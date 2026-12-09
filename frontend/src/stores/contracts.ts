@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import axios from 'axios';
 import api from '../services/api';
+import { openOrDownloadPdf } from '../lib/pdfDownload';
 import type { Company } from './companies';
 import type { Doctor } from './doctors';
 
@@ -171,18 +172,8 @@ export const useContractStore = defineStore('contracts', () => {
     isDownloading.value = true;
     error.value = null;
     try {
-      const response = await api.get(`/contracts/${id}/pdf`, {
-        responseType: 'blob',
-      });
-      const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
-      const link = document.createElement('a');
-      link.href = url;
       const safeName = companyName.replace(/[^a-zA-Z0-9_-]/g, '_');
-      link.setAttribute('download', `Machote_Contrato_${safeName}_${id.slice(0, 8)}.pdf`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
+      await openOrDownloadPdf(`/contracts/${id}/pdf`, `Machote_Contrato_${safeName}_${id.slice(0, 8)}.pdf`);
     } catch (err) {
       const msg = axios.isAxiosError(err) && err.response?.data?.message
         ? err.response.data.message

@@ -1,10 +1,19 @@
 <script setup lang="ts">
 import { RouterLink, useRoute } from 'vue-router';
-import { Building2, FileText, TrendingUp, Stethoscope, DollarSign, Activity, UserCheck, Users, Ear } from 'lucide-vue-next';
+import { Building2, FileText, TrendingUp, Stethoscope, DollarSign, Activity, UserCheck, Users, Ear, X } from 'lucide-vue-next';
 import { useAuthStore } from '../../stores/auth';
 import { useAudiometryCatalogStore } from '../../stores/audiometryCatalog';
 import api from '../../services/api';
 import { computed, onMounted } from 'vue';
+
+defineProps<{
+  mobile?: boolean;
+}>();
+
+const emit = defineEmits<{
+  (e: 'navigate'): void;
+  (e: 'close'): void;
+}>();
 
 const route = useRoute();
 const authStore = useAuthStore();
@@ -44,10 +53,10 @@ const iconClass = (active: boolean) =>
 <template>
   <aside class="w-64 bg-gradient-to-b from-navy-900 via-navy-900 to-navy-950 text-white flex flex-col shadow-2xl border-r border-navy-800/80 z-20 flex-shrink-0">
     <!-- Brand Header -->
-    <div class="h-16 px-4 flex items-center justify-center flex-shrink-0">
+    <div class="h-16 px-4 flex items-center justify-between gap-2 flex-shrink-0">
       <div
         v-if="clinicLogoSrc"
-        class="w-full h-11 rounded-xl bg-white px-2.5 py-1 flex items-center justify-center shadow-sm ring-1 ring-white/20 overflow-hidden"
+        class="flex-1 h-11 rounded-xl bg-white px-2.5 py-1 flex items-center justify-center shadow-sm ring-1 ring-white/20 overflow-hidden"
         :title="catalogStore.settings.serviceName || 'Panel Médico Corporativo'"
       >
         <img
@@ -56,19 +65,28 @@ const iconClass = (active: boolean) =>
           class="max-h-full max-w-full object-contain"
         />
       </div>
-      <h1 v-else class="text-lg font-extrabold tracking-tight text-white flex items-center gap-2.5 truncate">
+      <h1 v-else class="flex-1 text-lg font-extrabold tracking-tight text-white flex items-center justify-center gap-2.5 truncate">
         <span class="w-8 h-8 rounded-xl bg-navy-800 border border-gold-400/35 flex items-center justify-center shrink-0 shadow-sm">
           <Building2 class="w-4 h-4 text-gold-400" />
         </span>
         <span class="truncate">MedSys <span class="text-gold-400 font-semibold">Admin</span></span>
       </h1>
+      <button
+        v-if="mobile"
+        type="button"
+        aria-label="Cerrar menú"
+        class="w-9 h-9 rounded-xl bg-navy-800/80 text-slate-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+        @click="emit('close')"
+      >
+        <X class="w-5 h-5" />
+      </button>
     </div>
     <!-- Subtle Corporate Gold-to-Teal Hairline -->
     <div class="h-px mx-4 bg-gradient-to-r from-gold-500/75 via-mint-400/40 to-transparent flex-shrink-0"></div>
 
     <div class="p-4 flex-1 overflow-y-auto">
       <p class="text-[10px] uppercase tracking-widest text-mint-300/70 mb-3.5 px-2.5 font-bold">Módulos</p>
-      <nav class="space-y-1.5">
+      <nav class="space-y-1.5" @click="emit('navigate')">
         <RouterLink to="/" class="group flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all font-medium text-sm" :class="linkClass(isActive('/'))">
           <TrendingUp class="w-4 h-4 transition-colors" :class="iconClass(isActive('/'))" /> Panel Principal
         </RouterLink>

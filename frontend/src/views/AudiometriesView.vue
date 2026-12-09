@@ -31,6 +31,7 @@ import PatientImportModal from '../components/patients/PatientImportModal.vue';
 import AudiometryStudyForm from '../components/audiometries/AudiometryStudyForm.vue';
 import ConsentModal from '../components/audiometries/ConsentModal.vue';
 import api from '../services/api';
+import { openOrDownloadPdf } from '../lib/pdfDownload';
 import { useAudiometryCatalogStore, type AudiometryDevice } from '../stores/audiometryCatalog';
 import { useAudiometryStore, type AudiometryStudy } from '../stores/audiometries';
 import { useCompanyStore } from '../stores/companies';
@@ -214,19 +215,10 @@ const handleDownloadConsentPdf = async (study: AudiometryStudy) => {
   if (!consentId) return;
   downloadingConsentId.value = consentId;
   try {
-    const res = await api.get(`/consents/${consentId}/pdf`, { responseType: 'blob' });
-    const blob = new Blob([res.data], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
     const safeTag = (study.patient.employeeNumber || consentId.slice(0, 8)).replace(/[^a-zA-Z0-9_-]/g, '_');
-    link.download = `consentimiento-${safeTag}.pdf`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await openOrDownloadPdf(`/consents/${consentId}/pdf`, `consentimiento-${safeTag}.pdf`);
   } catch {
-    alert('No se pudo descargar el PDF del consentimiento.');
+    alert('No se pudo abrir el PDF del consentimiento.');
   } finally {
     downloadingConsentId.value = null;
   }
@@ -259,13 +251,14 @@ const syncSettingsForm = () => {
 };
 
 onMounted(async () => {
-  await Promise.all([
-    audiometryStore.fetchStudies(),
-    catalogStore.fetchDevices(),
-    catalogStore.fetchSettings(),
-    companyStore.fetchCompanies(),
-    doctorStore.fetchDoctors(),
-  ]);
+  // Sincronizar de inmediato con lo que ya esté en memoria para evitar parpadeos
+  syncSettingsForm();
+  const tasks: Promise<unknown>[] = [audiometryStore.fetchStudies()];
+  if (!catalogStore.devices.length) tasks.push(catalogStore.fetchDevices());
+  if (!catalogStore.settings.updatedAt) tasks.push(catalogStore.fetchSettings());
+  if (!companyStore.companies.length) tasks.push(companyStore.fetchCompanies());
+  if (!doctorStore.doctors.length) tasks.push(doctorStore.fetchDoctors());
+  await Promise.all(tasks);
   syncSettingsForm();
 });
 
@@ -566,7 +559,7 @@ const calibrationLabel = (device: AudiometryDevice) => {
         </div>
       </CardHeader>
       <CardContent class="p-0">
-        <div v-if="audiometryStore.isLoading" class="p-12 text-center text-sm text-muted-foreground">
+        <div v-if="audiometryStore.isLoading && audiometryStore.studies.length === 0" class="p-12 text-center text-sm text-muted-foreground">
           Cargando estudios audiométricos...
         </div>
         <div v-else-if="filteredStudies.length === 0" class="p-12 text-center text-muted-foreground space-y-3">
@@ -576,7 +569,87 @@ const calibrationLabel = (device: AudiometryDevice) => {
             <Plus class="w-4 h-4 mr-1.5" /> Iniciar Primera Audiometría
           </Button>
         </div>
-        <div v-else class="overflow-x-auto">
+        <template v-else>
+          <!-- Vista de tarjetas táctiles para teléfonos (< md) -->
+          <div class="md:hidden divide-y divide-border">
+            <div v-for="study in filteredStudies" :key="`m-${study.id}`" class="p-4 space-y-3">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="font-bold text-foreground text-sm truncate">
+                    {{ study.patient.firstName }} {{ study.patient.lastName }}
+                  </p>
+                  <p class="text-xs text-muted-foreground truncate">
+                    {{ study.company.name }} · {{ study.patient.employeeNumber ? `Ficha ${study.patient.employeeNumber}` : 'Sin ficha' }}
+                  </p>
+                </div>
+                <span class="text-[11px] font-semibold text-muted-foreground shrink-0 bg-muted px-2 py-0.5 rounded-lg">
+                  {{ formatDate(study.studyDate) }}
+                </span>
+              </div>
+
+              <div class="grid grid-cols-1 gap-1.5 text-xs bg-muted/60 border border-border rounded-xl p-3">
+                <div><span class="font-bold text-foreground">OD:</span> {{ study.diagnosisRight || 'Pendiente' }}</div>
+                <div><span class="font-bold text-foreground">OI:</span> {{ study.diagnosisLeft || 'Pendiente' }}</div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  class="flex-1 min-w-[130px] bg-mint-500 hover:bg-mint-600 text-white rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+                  :disabled="downloadingPdfId === study.id"
+                  @click="handleDownloadPdf(study)"
+                >
+                  <FileDown class="w-4 h-4" />
+                  {{ downloadingPdfId === study.id ? 'Abriendo PDF...' : 'Abrir PDF' }}
+                </Button>
+
+                <Button
+                  v-if="study.informedConsent"
+                  variant="outline"
+                  size="sm"
+                  class="rounded-xl text-xs font-bold border-mint-500/35 text-mint-700 dark:text-mint-300 gap-1 cursor-pointer"
+                  :disabled="downloadingConsentId === study.informedConsent.id"
+                  @click="handleDownloadConsentPdf(study)"
+                >
+                  <CheckCircle2 class="w-3.5 h-3.5" />
+                  {{ downloadingConsentId === study.informedConsent.id ? '...' : 'Consent.' }}
+                </Button>
+                <Button
+                  v-else-if="canCaptureStudies"
+                  variant="outline"
+                  size="sm"
+                  class="rounded-xl text-xs font-bold border-amber-500/40 text-amber-700 dark:text-amber-300 gap-1 cursor-pointer"
+                  @click="openConsentModal(study)"
+                >
+                  <PenTool class="w-3.5 h-3.5" /> Firmar
+                </Button>
+
+                <Button
+                  v-if="canCaptureStudies"
+                  variant="outline"
+                  size="sm"
+                  class="rounded-xl text-mint-600 dark:text-mint-300 border-border p-2 cursor-pointer"
+                  title="Editar estudio"
+                  @click="openEditStudy(study)"
+                >
+                  <Pencil class="w-4 h-4" />
+                </Button>
+                <Button
+                  v-if="canEditSettings"
+                  variant="outline"
+                  size="sm"
+                  class="rounded-xl text-rose-500 border-border p-2 cursor-pointer"
+                  title="Eliminar estudio"
+                  @click="handleDeleteStudy(study)"
+                >
+                  <Trash2 class="w-4 h-4" />
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tabla completa para escritorio (>= md) -->
+          <div class="hidden md:block overflow-x-auto">
           <table class="w-full text-left text-sm text-muted-foreground">
             <thead class="bg-muted text-xs uppercase tracking-wider border-b border-border">
               <tr>
@@ -672,7 +745,8 @@ const calibrationLabel = (device: AudiometryDevice) => {
               </tr>
             </tbody>
           </table>
-        </div>
+          </div>
+        </template>
       </CardContent>
     </Card>
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   Activity,
@@ -21,6 +21,8 @@ import {
   Search,
   FileDown,
   PenTool,
+  Upload,
+  Image as ImageIcon,
 } from 'lucide-vue-next';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/card';
 import Button from '../components/ui/Button.vue';
@@ -29,6 +31,7 @@ import PatientImportModal from '../components/patients/PatientImportModal.vue';
 import AudiometryStudyForm from '../components/audiometries/AudiometryStudyForm.vue';
 import ConsentModal from '../components/audiometries/ConsentModal.vue';
 import api from '../services/api';
+import { openOrDownloadPdf } from '../lib/pdfDownload';
 import { useAudiometryCatalogStore, type AudiometryDevice } from '../stores/audiometryCatalog';
 import { useAudiometryStore, type AudiometryStudy } from '../stores/audiometries';
 import { useCompanyStore } from '../stores/companies';
@@ -74,6 +77,57 @@ const address = ref('');
 const phone = ref('');
 const email = ref('');
 const consentTemplate = ref('');
+const clinicLogoFile = ref<File | null>(null);
+const clinicLogoPreview = ref<string | null>(null);
+const currentClinicLogoUrl = ref<string | null>(null);
+const removeClinicLogo = ref(false);
+const clinicLogoInputRef = ref<HTMLInputElement | null>(null);
+
+const resolveLogoSrc = (url?: string | null) => {
+  if (!url) return '';
+  if (url.startsWith('http')) return url;
+  const normalized = url.startsWith('/') ? url : `/${url}`;
+  const apiBase = api.defaults.baseURL || '';
+  if (apiBase.startsWith('http')) {
+    return `${apiBase.replace(/\/api\/?$/, '')}${normalized}`;
+  }
+  return normalized;
+};
+
+const handleClinicLogoChange = (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  if (!input.files || input.files.length === 0) return;
+  const file = input.files[0];
+  if (!['image/png', 'image/jpeg'].includes(file.type)) {
+    alert('El logotipo debe ser una imagen PNG o JPG.');
+    input.value = '';
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    alert('El logotipo supera el máximo de 5 MB.');
+    input.value = '';
+    return;
+  }
+  if (clinicLogoPreview.value) URL.revokeObjectURL(clinicLogoPreview.value);
+  clinicLogoFile.value = file;
+  clinicLogoPreview.value = URL.createObjectURL(file);
+  removeClinicLogo.value = false;
+};
+
+const clearClinicLogo = () => {
+  clinicLogoFile.value = null;
+  if (clinicLogoPreview.value) URL.revokeObjectURL(clinicLogoPreview.value);
+  clinicLogoPreview.value = null;
+  if (clinicLogoInputRef.value) clinicLogoInputRef.value.value = '';
+  if (currentClinicLogoUrl.value) {
+    currentClinicLogoUrl.value = null;
+    removeClinicLogo.value = true;
+  }
+};
+
+onBeforeUnmount(() => {
+  if (clinicLogoPreview.value) URL.revokeObjectURL(clinicLogoPreview.value);
+});
 
 const canEditSettings = computed(() => {
   const role = authStore.user?.role?.toUpperCase() || '';
@@ -161,19 +215,10 @@ const handleDownloadConsentPdf = async (study: AudiometryStudy) => {
   if (!consentId) return;
   downloadingConsentId.value = consentId;
   try {
-    const res = await api.get(`/consents/${consentId}/pdf`, { responseType: 'blob' });
-    const blob = new Blob([res.data], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
     const safeTag = (study.patient.employeeNumber || consentId.slice(0, 8)).replace(/[^a-zA-Z0-9_-]/g, '_');
-    link.download = `consentimiento-${safeTag}.pdf`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await openOrDownloadPdf(`/consents/${consentId}/pdf`, `consentimiento-${safeTag}.pdf`);
   } catch {
-    alert('No se pudo descargar el PDF del consentimiento.');
+    alert('No se pudo abrir el PDF del consentimiento.');
   } finally {
     downloadingConsentId.value = null;
   }
@@ -198,16 +243,22 @@ const syncSettingsForm = () => {
   phone.value = catalogStore.settings.phone || '';
   email.value = catalogStore.settings.email || '';
   consentTemplate.value = catalogStore.settings.consentTemplate || '';
+  currentClinicLogoUrl.value = catalogStore.settings.logoUrl || null;
+  clinicLogoFile.value = null;
+  if (clinicLogoPreview.value) URL.revokeObjectURL(clinicLogoPreview.value);
+  clinicLogoPreview.value = null;
+  removeClinicLogo.value = false;
 };
 
 onMounted(async () => {
-  await Promise.all([
-    audiometryStore.fetchStudies(),
-    catalogStore.fetchDevices(),
-    catalogStore.fetchSettings(),
-    companyStore.fetchCompanies(),
-    doctorStore.fetchDoctors(),
-  ]);
+  // Sincronizar de inmediato con lo que ya esté en memoria para evitar parpadeos
+  syncSettingsForm();
+  const tasks: Promise<unknown>[] = [audiometryStore.fetchStudies()];
+  if (!catalogStore.devices.length) tasks.push(catalogStore.fetchDevices());
+  if (!catalogStore.settings.updatedAt) tasks.push(catalogStore.fetchSettings());
+  if (!companyStore.companies.length) tasks.push(companyStore.fetchCompanies());
+  if (!doctorStore.doctors.length) tasks.push(doctorStore.fetchDoctors());
+  await Promise.all(tasks);
   syncSettingsForm();
 });
 
@@ -298,15 +349,20 @@ const handleDeleteDevice = async (device: AudiometryDevice) => {
 const handleSaveSettings = async () => {
   isSavingSettings.value = true;
   try {
-    await catalogStore.saveSettings({
-      serviceName: serviceName.value.trim(),
-      address: address.value.trim(),
-      phone: phone.value.trim(),
-      email: email.value.trim(),
-      consentTemplate: consentTemplate.value.trim(),
-    });
+    const formData = new FormData();
+    formData.append('serviceName', serviceName.value.trim());
+    formData.append('address', address.value.trim());
+    formData.append('phone', phone.value.trim());
+    formData.append('email', email.value.trim());
+    formData.append('consentTemplate', consentTemplate.value.trim());
+    if (clinicLogoFile.value) {
+      formData.append('logoFile', clinicLogoFile.value);
+    } else if (removeClinicLogo.value) {
+      formData.append('removeLogoFile', 'true');
+    }
+    await catalogStore.saveSettings(formData);
     syncSettingsForm();
-    showBanner('Pie de página institucional guardado correctamente.');
+    showBanner('Configuración institucional guardada correctamente.');
   } catch (err) {
     alert(err instanceof Error ? err.message : 'Error al guardar la configuración.');
   } finally {
@@ -498,12 +554,12 @@ const calibrationLabel = (device: AudiometryDevice) => {
             <option value="NORMOACUSIA">Normoacusia Bilateral</option>
             <option value="LEVE">Hipoacusia Leve</option>
             <option value="MODERADA">Hipoacusia Moderada</option>
-            <option value="SEVERA">Moderadamente Grave / Severa / Profunda</option>
+            <option value="SEVERA">Hipoacusia Severa / Profunda</option>
           </select>
         </div>
       </CardHeader>
       <CardContent class="p-0">
-        <div v-if="audiometryStore.isLoading" class="p-12 text-center text-sm text-muted-foreground">
+        <div v-if="audiometryStore.isLoading && audiometryStore.studies.length === 0" class="p-12 text-center text-sm text-muted-foreground">
           Cargando estudios audiométricos...
         </div>
         <div v-else-if="filteredStudies.length === 0" class="p-12 text-center text-muted-foreground space-y-3">
@@ -513,7 +569,87 @@ const calibrationLabel = (device: AudiometryDevice) => {
             <Plus class="w-4 h-4 mr-1.5" /> Iniciar Primera Audiometría
           </Button>
         </div>
-        <div v-else class="overflow-x-auto">
+        <template v-else>
+          <!-- Vista de tarjetas táctiles para teléfonos (< md) -->
+          <div class="md:hidden divide-y divide-border">
+            <div v-for="study in filteredStudies" :key="`m-${study.id}`" class="p-4 space-y-3">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="font-bold text-foreground text-sm truncate">
+                    {{ study.patient.firstName }} {{ study.patient.lastName }}
+                  </p>
+                  <p class="text-xs text-muted-foreground truncate">
+                    {{ study.company.name }} · {{ study.patient.employeeNumber ? `Ficha ${study.patient.employeeNumber}` : 'Sin ficha' }}
+                  </p>
+                </div>
+                <span class="text-[11px] font-semibold text-muted-foreground shrink-0 bg-muted px-2 py-0.5 rounded-lg">
+                  {{ formatDate(study.studyDate) }}
+                </span>
+              </div>
+
+              <div class="grid grid-cols-1 gap-1.5 text-xs bg-muted/60 border border-border rounded-xl p-3">
+                <div><span class="font-bold text-foreground">OD:</span> {{ study.diagnosisRight || 'Pendiente' }}</div>
+                <div><span class="font-bold text-foreground">OI:</span> {{ study.diagnosisLeft || 'Pendiente' }}</div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  class="flex-1 min-w-[130px] bg-mint-500 hover:bg-mint-600 text-white rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+                  :disabled="downloadingPdfId === study.id"
+                  @click="handleDownloadPdf(study)"
+                >
+                  <FileDown class="w-4 h-4" />
+                  {{ downloadingPdfId === study.id ? 'Abriendo PDF...' : 'Abrir PDF' }}
+                </Button>
+
+                <Button
+                  v-if="study.informedConsent"
+                  variant="outline"
+                  size="sm"
+                  class="rounded-xl text-xs font-bold border-mint-500/35 text-mint-700 dark:text-mint-300 gap-1 cursor-pointer"
+                  :disabled="downloadingConsentId === study.informedConsent.id"
+                  @click="handleDownloadConsentPdf(study)"
+                >
+                  <CheckCircle2 class="w-3.5 h-3.5" />
+                  {{ downloadingConsentId === study.informedConsent.id ? '...' : 'Consent.' }}
+                </Button>
+                <Button
+                  v-else-if="canCaptureStudies"
+                  variant="outline"
+                  size="sm"
+                  class="rounded-xl text-xs font-bold border-amber-500/40 text-amber-700 dark:text-amber-300 gap-1 cursor-pointer"
+                  @click="openConsentModal(study)"
+                >
+                  <PenTool class="w-3.5 h-3.5" /> Firmar
+                </Button>
+
+                <Button
+                  v-if="canCaptureStudies"
+                  variant="outline"
+                  size="sm"
+                  class="rounded-xl text-mint-600 dark:text-mint-300 border-border p-2 cursor-pointer"
+                  title="Editar estudio"
+                  @click="openEditStudy(study)"
+                >
+                  <Pencil class="w-4 h-4" />
+                </Button>
+                <Button
+                  v-if="canEditSettings"
+                  variant="outline"
+                  size="sm"
+                  class="rounded-xl text-rose-500 border-border p-2 cursor-pointer"
+                  title="Eliminar estudio"
+                  @click="handleDeleteStudy(study)"
+                >
+                  <Trash2 class="w-4 h-4" />
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tabla completa para escritorio (>= md) -->
+          <div class="hidden md:block overflow-x-auto">
           <table class="w-full text-left text-sm text-muted-foreground">
             <thead class="bg-muted text-xs uppercase tracking-wider border-b border-border">
               <tr>
@@ -609,7 +745,8 @@ const calibrationLabel = (device: AudiometryDevice) => {
               </tr>
             </tbody>
           </table>
-        </div>
+          </div>
+        </template>
       </CardContent>
     </Card>
 
@@ -735,6 +872,48 @@ const calibrationLabel = (device: AudiometryDevice) => {
           <div>
             <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Nombre del Servicio / Clínica</label>
             <Input v-model="serviceName" placeholder="Ej. Servicios de Salud Ocupacional" :disabled="!canEditSettings || isSavingSettings" />
+          </div>
+
+          <!-- Logotipo Institucional / Encabezado PDF -->
+          <div class="space-y-1.5">
+            <label class="block text-xs font-bold text-muted-foreground uppercase flex items-center gap-1.5">
+              <ImageIcon class="w-3.5 h-3.5 text-mint-500" /> Logotipo Institucional (Encabezado PDF — PNG/JPG)
+            </label>
+            <div
+              class="border-2 border-dashed border-border hover:border-mint-500/50 rounded-2xl p-4 text-center transition-colors bg-muted/40 flex flex-col items-center justify-center gap-2"
+              :class="canEditSettings ? 'cursor-pointer' : 'opacity-70'"
+              @click="canEditSettings && clinicLogoInputRef?.click()"
+            >
+              <input
+                ref="clinicLogoInputRef"
+                type="file"
+                accept="image/png,image/jpeg"
+                class="hidden"
+                :disabled="!canEditSettings"
+                @change="handleClinicLogoChange"
+              />
+              <template v-if="clinicLogoPreview || currentClinicLogoUrl">
+                <img
+                  :src="clinicLogoPreview || resolveLogoSrc(currentClinicLogoUrl)"
+                  alt="Logotipo institucional"
+                  class="max-h-16 object-contain bg-white rounded-xl p-1.5 border border-border"
+                />
+                <button
+                  v-if="canEditSettings"
+                  type="button"
+                  class="text-rose-500 hover:underline text-xs font-bold cursor-pointer"
+                  @click.stop="clearClinicLogo"
+                >
+                  Quitar logotipo
+                </button>
+              </template>
+              <template v-else>
+                <Upload class="w-5 h-5 text-mint-600" />
+                <span class="text-xs text-muted-foreground font-medium">
+                  Subir logotipo para el encabezado del PDF (PNG o JPG)
+                </span>
+              </template>
+            </div>
           </div>
 
           <div>

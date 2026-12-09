@@ -3,16 +3,38 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-mint-50: #F0FDF4;
-  --color-mint-100: #DCFCE7;
-  --color-mint-500: #10B981;
-  --color-mint-600: #059669;
-  --color-mint-700: #047857;
-  
-  --color-navy-50: #F8FAFC;
-  --color-navy-100: #F1F5F9;
-  --color-navy-800: #0F172A;
-  --color-navy-900: #0A2540;
+  /* Primario interactivo: Azul Petróleo Clínico (engranaje del emblema corporativo) */
+  --color-mint-50: #F0F8FA;
+  --color-mint-100: #D8EEF2;
+  --color-mint-200: #B3DCE5;
+  --color-mint-300: #7CC0D0;
+  --color-mint-400: #4FA4B8;
+  --color-mint-500: #16697A;
+  --color-mint-600: #125868;
+  --color-mint-700: #0E4654;
+  --color-mint-800: #0B3743;
+  --color-mint-900: #082A34;
+  --color-mint-950: #051B22;
+
+  /* Estructural corporativo: Azul Marino Real (identidad institucional) */
+  --color-navy-50: #F4F7FC;
+  --color-navy-100: #E8EEF8;
+  --color-navy-600: #0F3585;
+  --color-navy-700: #1B4087;
+  --color-navy-800: #112D63;
+  --color-navy-900: #0B1F44;
+  --color-navy-950: #07142B;
+
+  /* Acento de prestigio: Dorado Champagne Mate (uso dosificado 5-10%) */
+  --color-gold-50: #FCF8EE;
+  --color-gold-100: #F7ECD2;
+  --color-gold-200: #EED6A1;
+  --color-gold-300: #E0BC6B;
+  --color-gold-400: #D4A53E;
+  --color-gold-500: #C8942A;
+  --color-gold-600: #A47418;
+  --color-gold-700: #825910;
+  --color-gold-950: #3D2806;
 
   --color-background: var(--background);
   --color-card: var(--card);
@@ -42,32 +64,32 @@
     --card: #FFFFFF;
     --card-foreground: #0F172A;
     --muted: #F1F5F9;
-    --muted-foreground: #64748B;
+    --muted-foreground: #475569;
 
-    --primary: #10B981;
+    --primary: #16697A;
     --primary-foreground: #FFFFFF;
 
     --border: #E2E8F0;
-    --input: #E2E8F0;
-    --ring: #10B981;
+    --input: #CBD5E1;
+    --ring: #16697A;
 
     --radius: 1rem; /* Bordes muy redondeados como exige la regla */
   }
 
   .dark {
-    --background: #0F172A;
+    --background: #081224;
     --foreground: #F8FAFC;
-    --card: #1E293B;
+    --card: #0F1D36;
     --card-foreground: #F8FAFC;
-    --muted: #0F172A;
+    --muted: #162644;
     --muted-foreground: #94A3B8;
 
-    --primary: #10B981;
-    --primary-foreground: #FFFFFF;
+    --primary: #4FA4B8;
+    --primary-foreground: #07142B;
 
-    --border: #1E293B;
-    --input: #1E293B;
-    --ring: #10B981;
+    --border: #1E3256;
+    --input: #1E3256;
+    --ring: #4FA4B8;
   }
 }
 

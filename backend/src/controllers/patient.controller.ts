@@ -1,8 +1,24 @@
 import { Request, Response } from 'express';
 import ExcelJS from 'exceljs';
+import fs from 'fs';
 import path from 'path';
 import prisma from '../config/db';
 import { Prisma } from '@prisma/client';
+
+const safeDeletePatientPhoto = (photoUrl: string | null | undefined) => {
+  if (!photoUrl || !photoUrl.startsWith('/uploads/photos/')) return;
+  try {
+    const baseDir = path.resolve(__dirname, '../../uploads/photos');
+    const filename = path.basename(photoUrl);
+    if (!filename || filename === '.' || filename === '..') return;
+    const fullPath = path.resolve(baseDir, filename);
+    if (fullPath.startsWith(baseDir + path.sep) && fs.existsSync(fullPath)) {
+      fs.unlinkSync(fullPath);
+    }
+  } catch {
+    // No bloquear por limpieza de archivo huérfano
+  }
+};
 
 const normalizeTextKey = (raw: string): string =>
   raw
@@ -542,6 +558,8 @@ export const createPatient = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
+    const photoUrl = req.file ? `/uploads/photos/${req.file.filename}` : null;
+
     const patient = await prisma.patient.create({
       data: {
         firstName: firstName.trim(),
@@ -554,6 +572,7 @@ export const createPatient = async (req: Request, res: Response): Promise<void> 
         employeeNumber: employeeNumber ? String(employeeNumber).trim() : null,
         workArea: workArea ? String(workArea).trim() : null,
         jobTitle: jobTitle ? String(jobTitle).trim() : null,
+        photoUrl,
         companyId,
       },
       include: {
@@ -633,6 +652,15 @@ export const updatePatient = async (req: Request, res: Response): Promise<void> 
       }
     }
 
+    let resolvedPhotoUrl = existing.photoUrl;
+    if (req.file) {
+      safeDeletePatientPhoto(existing.photoUrl);
+      resolvedPhotoUrl = `/uploads/photos/${req.file.filename}`;
+    } else if (req.body.removePhotoFile === 'true' || req.body.removePhotoFile === true) {
+      safeDeletePatientPhoto(existing.photoUrl);
+      resolvedPhotoUrl = null;
+    }
+
     const updated = await prisma.patient.update({
       where: { id },
       data: {
@@ -651,6 +679,7 @@ export const updatePatient = async (req: Request, res: Response): Promise<void> 
             : existing.employeeNumber,
         workArea: workArea !== undefined ? (workArea ? String(workArea).trim() : null) : existing.workArea,
         jobTitle: jobTitle !== undefined ? (jobTitle ? String(jobTitle).trim() : null) : existing.jobTitle,
+        photoUrl: resolvedPhotoUrl,
         companyId: companyId !== undefined ? String(companyId) : existing.companyId,
       },
       include: {
@@ -674,6 +703,7 @@ export const deletePatient = async (req: Request, res: Response): Promise<void> 
       res.status(404).json({ message: 'Paciente no encontrado' });
       return;
     }
+    safeDeletePatientPhoto(existing.photoUrl);
     await prisma.patient.delete({ where: { id } });
     res.status(200).json({ message: 'Paciente eliminado exitosamente' });
   } catch (error: unknown) {

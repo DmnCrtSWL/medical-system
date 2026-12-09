@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import api from '../services/api';
+import { openOrDownloadPdf } from '../lib/pdfDownload';
 import axios from 'axios';
 
 export type TransactionType = 'INCOME' | 'EXPENSE' | 'HONORARIUM';
@@ -189,22 +190,7 @@ export const useFinanceStore = defineStore('finance', {
 
     async downloadReceipt(id: string): Promise<void> {
       try {
-        const response = await api.get(`/finance/${id}/receipt`, {
-          responseType: 'blob',
-        });
-        const blob = new Blob([response.data], { type: 'application/pdf' });
-        const url = window.URL.createObjectURL(blob);
-
-        // Abrir pestaña para previsualización directa
-        window.open(url, '_blank');
-
-        // Descarga de archivo
-        const link = document.createElement('a');
-        link.href = url;
-        link.setAttribute('download', 'Recibo_Pago.pdf');
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
+        await openOrDownloadPdf(`/finance/${id}/receipt`, `Recibo_Pago_${id.slice(0, 8)}.pdf`);
       } catch (err: unknown) {
         if (axios.isAxiosError(err) && err.response?.data?.error) {
           this.error = err.response.data.error;

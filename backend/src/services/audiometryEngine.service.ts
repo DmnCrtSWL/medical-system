@@ -2,7 +2,7 @@ import { AUDIOMETRY_FREQUENCIES, type EarThresholds } from '../controllers/audio
 
 export type EarSide = 'right' | 'left';
 
-export type HearingSeverity = 0 | 1 | 2 | 3 | 4 | 5;
+export type HearingSeverity = 0 | 1 | 2 | 3 | 4;
 
 export interface EarEvaluation {
   side: EarSide;
@@ -83,7 +83,8 @@ export const evaluateEar = (side: EarSide, thresholds: EarThresholds | undefined
     if (allOutOfRange.length > 0) {
       const trendParts: string[] = [];
       if (outOfRangeResponsive.length > 0) {
-        trendParts.push(`en ${joinSpanishList(outOfRangeResponsive.map(String))} Hz`);
+        const freqLabel = outOfRangeResponsive.length === 1 ? 'la frecuencia' : 'las frecuencias';
+        trendParts.push(`en ${freqLabel} ${joinSpanishList(outOfRangeResponsive.map(String))} Hz`);
       }
       if (noResponseFrequencies.length > 0) {
         const srList = joinSpanishList(
@@ -91,7 +92,7 @@ export const evaluateEar = (side: EarSide, thresholds: EarThresholds | undefined
         );
         trendParts.push(`sin respuesta en ${srList}`);
       }
-      description = `Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad en parámetros dentro de la normalidad, con tendencia a hipoacusia leve neurosensorial (${trendParts.join(' y ')}).`;
+      description = `Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad en parámetros dentro de la normalidad, con tendencia a la hipoacusia leve neurosensorial ${trendParts.join(' y ')}.`;
     }
     return {
       side,
@@ -105,47 +106,47 @@ export const evaluateEar = (side: EarSide, thresholds: EarThresholds | undefined
     };
   }
 
-  // >= 3 frecuencias fuera de rango (> 20 dB o sin respuesta): clasifica por severidad máxima
+  // >= 3 frecuencias fuera de rango (> 20 dB o sin respuesta):
+  // Tabulador clínico de salud ocupacional (pasos de 5 dB, sin categoría intermedia "moderadamente grave"):
+  //   0–20 dB: Normoacusia
+  //  21–40 dB (25–40): Hipoacusia leve
+  //  41–59 dB (45–55): Hipoacusia moderada
+  //  60–80 dB (60–80): Hipoacusia severa
+  //    >80 dB (85+):   Hipoacusia profunda
   const peak = maxDb ?? 25;
   let severity: HearingSeverity = 1;
-  let gradeLabel = 'leve';
   let diagnosis = `Hipoacusia leve neurosensorial ${lateralityAdj}`;
 
   if (peak <= 40) {
     severity = 1;
-    gradeLabel = 'leve';
     diagnosis = `Hipoacusia leve neurosensorial ${lateralityAdj}`;
-  } else if (peak <= 60) {
+  } else if (peak < 60) {
     severity = 2;
-    gradeLabel = 'moderada';
     diagnosis = `Hipoacusia moderada neurosensorial ${lateralityAdj}`;
-  } else if (peak <= 70) {
-    severity = 3;
-    gradeLabel = 'moderadamente grave';
-    diagnosis = `Hipoacusia moderadamente grave neurosensorial ${lateralityAdj}`;
   } else if (peak <= 80) {
-    severity = 4;
-    gradeLabel = 'severa';
+    severity = 3;
     diagnosis = `Hipoacusia severa neurosensorial ${lateralityAdj}`;
   } else {
-    severity = 5;
-    gradeLabel = 'profunda';
+    severity = 4;
     diagnosis = `Hipoacusia profunda neurosensorial ${lateralityAdj}`;
   }
 
-  const parts: string[] = [];
+  // Redacción exacta conforme al machote oficial en Word (sin "que evidencian pérdida auditiva...")
+  const detailParts: string[] = [];
   if (outOfRangeResponsive.length > 0) {
-    parts.push(`en ${joinSpanishList(outOfRangeResponsive.map(String))} Hz`);
+    detailParts.push(`en ${joinSpanishList(outOfRangeResponsive.map(String))} Hz`);
   }
   if (noResponseFrequencies.length > 0) {
     const srText = joinSpanishList(
       noResponseFrequencies.map((item) => `${item.freq} Hz hasta ${item.db} dB`)
     );
-    parts.push(`sin respuesta en ${srText}`);
+    detailParts.push(`sin respuesta en ${srText}`);
   }
 
-  const detail = parts.length > 0 ? ` (${parts.join(' y ')})` : '';
-  const description = `Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad inferiores a la normalidad que evidencian pérdida auditiva ${gradeLabel} de ${earLabel}${detail}.`;
+  const description =
+    detailParts.length > 0
+      ? `Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad inferiores a la normalidad ${detailParts.join(' y ')}.`
+      : 'Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad inferiores a la normalidad.';
 
   return {
     side,
@@ -169,7 +170,6 @@ export const getRecommendationsForSeverity = (severity: HearingSeverity): string
       return 'Se recomienda seguimiento trimestral, así como uso de EPP adecuado y evitar zonas de ruido mayores a 85 dB.';
     case 3:
     case 4:
-    case 5:
     default:
       return 'Se recomienda seguimiento trimestral, reubicación de personal, prohibir zonas de alto ruido y valoración por otorrinolaringología y audiología.';
   }

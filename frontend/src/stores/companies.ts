@@ -13,6 +13,7 @@ export interface Company {
   address?: string | null;
   phone?: string | null;
   email?: string | null;
+  logoUrl?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -50,11 +51,13 @@ export const useCompanyStore = defineStore('companies', () => {
     }
   };
 
-  const createCompany = async (data: CompanyPayload) => {
+  const createCompany = async (data: CompanyPayload | FormData) => {
     isLoading.value = true;
     error.value = null;
     try {
-      const response = await api.post('/companies', data);
+      const response = await api.post('/companies', data, {
+        headers: data instanceof FormData ? { 'Content-Type': undefined } : undefined,
+      });
       companies.value.unshift(response.data.company);
       return response.data.company;
     } catch (err) {
@@ -68,11 +71,13 @@ export const useCompanyStore = defineStore('companies', () => {
     }
   };
 
-  const updateCompany = async (id: string, data: Partial<CompanyPayload>) => {
+  const updateCompany = async (id: string, data: Partial<CompanyPayload> | FormData) => {
     isLoading.value = true;
     error.value = null;
     try {
-      const response = await api.put(`/companies/${id}`, data);
+      const response = await api.put(`/companies/${id}`, data, {
+        headers: data instanceof FormData ? { 'Content-Type': undefined } : undefined,
+      });
       const updated = response.data.company;
       const index = companies.value.findIndex((c) => c.id === id);
       if (index !== -1) {

@@ -296,7 +296,7 @@ const getRoleBadge = (role: string) => {
             <tbody class="divide-y divide-slate-100 dark:divide-black font-medium">
               <tr v-for="user in filteredUsers" :key="user.id" class="hover:bg-muted/60 transition-colors">
                 <td class="py-4 px-6 flex items-center gap-3">
-                  <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-mint-500 to-blue-600 text-white font-bold flex items-center justify-center text-sm shadow-sm">
+                  <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-navy-900 to-mint-500 text-white font-bold flex items-center justify-center text-sm shadow-sm">
                     {{ user.name.charAt(0).toUpperCase() }}
                   </div>
                   <div>

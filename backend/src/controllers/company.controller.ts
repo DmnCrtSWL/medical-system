@@ -4,6 +4,36 @@ import prisma from '../config/db';
 import { hashPassword } from '../utils/password';
 import { generateSetPasswordToken } from '../utils/token';
 import { sendSetPasswordEmail } from '../services/email.service';
+import fs from 'fs';
+import path from 'path';
+
+const LOGOS_DIR = path.resolve(__dirname, '../../uploads/logos');
+
+const safeUnlinkLogo = (url: string | null | undefined) => {
+  if (!url || !url.startsWith('/uploads/logos/')) return;
+  try {
+    const filename = path.basename(url);
+    if (!filename || filename === '.' || filename === '..') return;
+    const resolved = path.resolve(LOGOS_DIR, filename);
+    if (!resolved.startsWith(LOGOS_DIR + path.sep)) return;
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+      fs.unlinkSync(resolved);
+    }
+  } catch {
+    // Best-effort cleanup
+  }
+};
+
+const cleanupUploadedFile = (file?: Express.Multer.File) => {
+  if (!file?.path) return;
+  try {
+    if (fs.existsSync(file.path) && fs.statSync(file.path).isFile()) {
+      fs.unlinkSync(file.path);
+    }
+  } catch {
+    // Best-effort cleanup
+  }
+};
 
 export const getCompanies = async (_req: Request, res: Response): Promise<void> => {
   try {
@@ -85,6 +115,7 @@ export const createCompany = async (req: Request, res: Response): Promise<void> 
       : effectiveLegalName;
 
     if (!effectiveName) {
+      cleanupUploadedFile(req.file);
       res.status(400).json({ message: 'El nombre legal de la empresa es obligatorio' });
       return;
     }
@@ -95,6 +126,7 @@ export const createCompany = async (req: Request, res: Response): Promise<void> 
         where: { taxId: cleanTaxId },
       });
       if (existingCompany) {
+        cleanupUploadedFile(req.file);
         res.status(409).json({ message: 'Ya existe una empresa registrada con este RFC / Tax ID' });
         return;
       }
@@ -137,6 +169,8 @@ export const createCompany = async (req: Request, res: Response): Promise<void> 
       }
     }
 
+    const logoUrl = req.file ? `/uploads/logos/${req.file.filename}` : null;
+
     const company = await prisma.company.create({
       data: {
         name: effectiveName,
@@ -147,6 +181,7 @@ export const createCompany = async (req: Request, res: Response): Promise<void> 
         address: address ? String(address).trim() : null,
         phone: phone ? String(phone).trim() : null,
         email: cleanEmail,
+        logoUrl,
       },
     });
 
@@ -155,6 +190,7 @@ export const createCompany = async (req: Request, res: Response): Promise<void> 
       company,
     });
   } catch (error: unknown) {
+    cleanupUploadedFile(req.file);
     const message = error instanceof Error ? error.message : 'Error interno al registrar la empresa';
     console.error('Error creating company:', message);
     res.status(500).json({ message: 'Error interno al registrar la empresa' });
@@ -180,6 +216,7 @@ export const updateCompany = async (req: Request, res: Response): Promise<void> 
     });
 
     if (!existingCompany) {
+      cleanupUploadedFile(req.file);
       res.status(404).json({ message: 'Empresa no encontrada' });
       return;
     }
@@ -190,6 +227,7 @@ export const updateCompany = async (req: Request, res: Response): Promise<void> 
         where: { taxId: cleanTaxId },
       });
       if (taxIdCheck) {
+        cleanupUploadedFile(req.file);
         res.status(409).json({ message: 'El RFC ya está registrado para otra empresa' });
         return;
       }
@@ -198,6 +236,16 @@ export const updateCompany = async (req: Request, res: Response): Promise<void> 
     const cleanEmail = email !== undefined
       ? (email && typeof email === 'string' && email.trim() !== '' ? email.trim().toLowerCase() : null)
       : existingCompany.email;
+
+    let updatedLogoUrl = existingCompany.logoUrl;
+    let oldLogoToRemove: string | null = null;
+    if (req.file) {
+      oldLogoToRemove = existingCompany.logoUrl;
+      updatedLogoUrl = `/uploads/logos/${req.file.filename}`;
+    } else if (req.body.removeLogoFile === 'true' || req.body.removeLogoFile === true) {
+      oldLogoToRemove = existingCompany.logoUrl;
+      updatedLogoUrl = null;
+    }
 
     const updatedCompany = await prisma.company.update({
       where: { id },
@@ -210,11 +258,17 @@ export const updateCompany = async (req: Request, res: Response): Promise<void> 
         address: address !== undefined ? (address ? String(address).trim() : null) : existingCompany.address,
         phone: phone !== undefined ? (phone ? String(phone).trim() : null) : existingCompany.phone,
         email: cleanEmail,
+        logoUrl: updatedLogoUrl,
       },
     });
 
+    if (oldLogoToRemove) {
+      safeUnlinkLogo(oldLogoToRemove);
+    }
+
     res.status(200).json({ message: 'Empresa actualizada exitosamente', company: updatedCompany });
   } catch (error: unknown) {
+    cleanupUploadedFile(req.file);
     const message = error instanceof Error ? error.message : 'Error interno al actualizar la empresa';
     console.error('Error updating company:', message);
     res.status(500).json({ message: 'Error interno al actualizar la empresa' });
@@ -237,6 +291,8 @@ export const deleteCompany = async (req: Request, res: Response): Promise<void> 
     await prisma.company.delete({
       where: { id },
     });
+
+    safeUnlinkLogo(existingCompany.logoUrl);
 
     res.status(200).json({ message: 'Empresa eliminada exitosamente del sistema' });
   } catch (error: unknown) {

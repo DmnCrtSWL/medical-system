@@ -16,12 +16,15 @@ import {
   FileSpreadsheet,
   Briefcase,
   CheckCircle2,
+  Camera,
+  Trash2,
 } from 'lucide-vue-next';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/card';
 import Button from '../components/ui/Button.vue';
 import Input from '../components/ui/Input.vue';
 import PatientImportModal from '../components/patients/PatientImportModal.vue';
 import { useCompanyStore } from '../stores/companies';
+import { compressImageToJpeg, resolveUploadUrl } from '../lib/imageUpload';
 import api from '../services/api';
 import axios from 'axios';
 
@@ -36,6 +39,7 @@ export interface Patient {
   employeeNumber?: string | null;
   workArea?: string | null;
   jobTitle?: string | null;
+  photoUrl?: string | null;
   companyId: string;
   company?: {
     id: string;
@@ -69,6 +73,29 @@ const formJobTitle = ref('');
 const formEmail = ref('');
 const formPhone = ref('');
 const formCompanyId = ref('');
+const formPhotoFile = ref<File | null>(null);
+const formPhotoPreview = ref<string | null>(null);
+const formPhotoInputRef = ref<HTMLInputElement | null>(null);
+
+const clearFormPhoto = () => {
+  formPhotoFile.value = null;
+  if (formPhotoPreview.value) URL.revokeObjectURL(formPhotoPreview.value);
+  formPhotoPreview.value = null;
+  if (formPhotoInputRef.value) formPhotoInputRef.value.value = '';
+};
+
+const handleFormPhotoChange = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  if (!input.files || input.files.length === 0) return;
+  try {
+    const compressed = await compressImageToJpeg(input.files[0]);
+    if (formPhotoPreview.value) URL.revokeObjectURL(formPhotoPreview.value);
+    formPhotoFile.value = compressed;
+    formPhotoPreview.value = URL.createObjectURL(compressed);
+  } catch {
+    formError.value = 'No se pudo procesar la fotografía seleccionada.';
+  }
+};
 
 const loadPatients = async () => {
   isLoading.value = true;
@@ -152,6 +179,7 @@ const openCreateModal = () => {
     selectedCompanyId.value !== 'ALL'
       ? selectedCompanyId.value
       : companyStore.companies[0]?.id || '';
+  clearFormPhoto();
   formError.value = '';
   showModal.value = true;
 };
@@ -166,21 +194,24 @@ const handleSavePatient = async () => {
   formError.value = '';
 
   try {
-    const res = await api.post('/patients', {
-      firstName: formFirstName.value.trim(),
-      lastName: formLastName.value.trim(),
-      employeeNumber: formEmployeeNumber.value.trim() || undefined,
-      gender: formGender.value || undefined,
-      dateOfBirth: formDateOfBirth.value || undefined,
-      workArea: formWorkArea.value.trim() || undefined,
-      jobTitle: formJobTitle.value.trim() || undefined,
-      email: formEmail.value.trim() || undefined,
-      phone: formPhone.value.trim() || undefined,
-      companyId: formCompanyId.value,
-    });
+    const formData = new FormData();
+    formData.append('firstName', formFirstName.value.trim());
+    formData.append('lastName', formLastName.value.trim());
+    formData.append('companyId', formCompanyId.value);
+    if (formEmployeeNumber.value.trim()) formData.append('employeeNumber', formEmployeeNumber.value.trim());
+    if (formGender.value) formData.append('gender', formGender.value);
+    if (formDateOfBirth.value) formData.append('dateOfBirth', formDateOfBirth.value);
+    if (formWorkArea.value.trim()) formData.append('workArea', formWorkArea.value.trim());
+    if (formJobTitle.value.trim()) formData.append('jobTitle', formJobTitle.value.trim());
+    if (formEmail.value.trim()) formData.append('email', formEmail.value.trim());
+    if (formPhone.value.trim()) formData.append('phone', formPhone.value.trim());
+    if (formPhotoFile.value) formData.append('photoFile', formPhotoFile.value);
+
+    const res = await api.post('/patients', formData);
     if (res.data) {
       patients.value.unshift(res.data);
     }
+    clearFormPhoto();
     showModal.value = false;
     successBanner.value = 'Paciente registrado exitosamente.';
     setTimeout(() => (successBanner.value = ''), 5000);
@@ -359,7 +390,16 @@ const goToProfile = (patientId: string) => {
             <tbody class="divide-y divide-slate-100 dark:divide-black font-medium">
               <tr v-for="patient in filteredPatients" :key="patient.id" class="hover:bg-muted/60 transition-colors">
                 <td class="py-4 px-6 flex items-center gap-3">
-                  <div class="w-10 h-10 rounded-xl bg-mint-500/10 text-mint-600 font-bold flex items-center justify-center text-sm shadow-sm border border-mint-500/20 shrink-0">
+                  <img
+                    v-if="patient.photoUrl"
+                    :src="resolveUploadUrl(patient.photoUrl)"
+                    :alt="`${patient.firstName} ${patient.lastName}`"
+                    class="w-10 h-10 rounded-xl object-cover shadow-sm border border-border shrink-0 bg-muted"
+                  />
+                  <div
+                    v-else
+                    class="w-10 h-10 rounded-xl bg-mint-500/10 text-mint-600 font-bold flex items-center justify-center text-sm shadow-sm border border-mint-500/20 shrink-0"
+                  >
                     {{ patient.firstName.charAt(0) }}{{ (patient.lastName || '').charAt(0) }}
                   </div>
                   <div>
@@ -430,6 +470,52 @@ const goToProfile = (patientId: string) => {
         </div>
 
         <form @submit.prevent="handleSavePatient" class="space-y-4">
+          <!-- Fotografía del Trabajador (Cámara móvil o archivo) -->
+          <div class="flex items-center gap-4 p-3.5 rounded-2xl bg-muted/50 border border-border">
+            <div class="w-16 h-16 rounded-2xl bg-card border border-border overflow-hidden flex items-center justify-center shrink-0">
+              <img
+                v-if="formPhotoPreview"
+                :src="formPhotoPreview"
+                alt="Vista previa"
+                class="w-full h-full object-cover"
+              />
+              <Camera v-else class="w-6 h-6 text-muted-foreground" />
+            </div>
+            <div class="flex-1 min-w-0 space-y-1.5">
+              <p class="text-xs font-bold text-foreground">Fotografía del Trabajador (para PDF)</p>
+              <p class="text-[11px] text-muted-foreground">Toma una foto con tu teléfono o selecciona una imagen JPG/PNG.</p>
+              <div class="flex flex-wrap items-center gap-2">
+                <input
+                  ref="formPhotoInputRef"
+                  type="file"
+                  accept="image/*"
+                  capture="user"
+                  class="hidden"
+                  @change="handleFormPhotoChange"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="rounded-xl text-xs font-bold border-mint-500/40 text-mint-700 dark:text-mint-300 gap-1.5 cursor-pointer"
+                  @click="formPhotoInputRef?.click()"
+                >
+                  <Camera class="w-3.5 h-3.5" /> {{ formPhotoPreview ? 'Cambiar Foto' : 'Tomar / Subir Foto' }}
+                </Button>
+                <Button
+                  v-if="formPhotoPreview"
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="rounded-xl text-xs text-rose-500 hover:bg-rose-500/10 gap-1 cursor-pointer"
+                  @click="clearFormPhoto"
+                >
+                  <Trash2 class="w-3.5 h-3.5" /> Quitar
+                </Button>
+              </div>
+            </div>
+          </div>
+
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Nombre(s) *</label>

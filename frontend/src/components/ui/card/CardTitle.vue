@@ -9,7 +9,7 @@ interface Props {
 const props = defineProps<Props>();
 
 const classes = computed(() =>
-  cn('text-2xl font-bold leading-none tracking-tight text-navy-900', props.class)
+  cn('text-2xl font-bold leading-none tracking-tight text-navy-900 dark:text-slate-100', props.class)
 );
 </script>
 

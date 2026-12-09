@@ -21,31 +21,46 @@ test('Normoacusia bilateral cuando todos los umbrales <= 20 dB', () => {
   assert.match(res.recommendations, /Evaluación audiométrica anual/i);
 });
 
-test('1 o 2 frecuencias > 20 dB NO disparan hipoacusia (corrige bug del Excel previo)', () => {
+test('1 o 2 frecuencias > 20 dB NO disparan hipoacusia (redacción exacta Word)', () => {
   const trend = buildThresholds({ 250: 15, 500: 15, 1000: 15, 2000: 15, 4000: 25, 6000: 30, 8000: 15 });
   const ear = evaluateEar('left', trend);
 
   assert.equal(ear.diagnosis, 'Normoacusia');
   assert.equal(ear.severity, 0);
-  assert.match(ear.description, /tendencia a hipoacusia leve.*4000 y 6000 Hz/i);
+  assert.match(ear.description, /con tendencia a la hipoacusia leve neurosensorial en las frecuencias 4000 y 6000 Hz/i);
 });
 
-test('Oído derecho reporta lateralidad correcta (corrige bug de oído izquierdo en OD)', () => {
+test('Descripción alterada sigue formato del Word sin "que evidencian pérdida auditiva"', () => {
   const mild = buildThresholds({ 500: 25, 1000: 30, 2000: 35, 4000: 20 });
   const ear = evaluateEar('right', mild);
 
   assert.equal(ear.diagnosis, 'Hipoacusia leve neurosensorial derecha');
-  assert.match(ear.description, /oído derecho/i);
-  assert.doesNotMatch(ear.description, /oído izquierdo/i);
+  assert.equal(
+    ear.description,
+    'Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad inferiores a la normalidad en 500, 1000 y 2000 Hz.'
+  );
+  assert.doesNotMatch(ear.description, /evidencian pérdida auditiva/i);
 });
 
-test('Rango 61-70 dB genera Hipoacusia moderadamente grave (corrige FALSE en Excel)', () => {
-  const modSevere = buildThresholds({ 500: 35, 1000: 50, 2000: 65, 4000: 70 });
-  const ear = evaluateEar('left', modSevere);
+test('Valores en 60-80 dB clasifican como Hipoacusia severa (sin "moderadamente grave")', () => {
+  const at60 = buildThresholds({ 500: 35, 1000: 50, 2000: 60 });
+  const ear60 = evaluateEar('right', at60);
+  assert.equal(ear60.diagnosis, 'Hipoacusia severa neurosensorial derecha');
+  assert.equal(ear60.severity, 3);
+  assert.doesNotMatch(ear60.description, /evidencian pérdida auditiva/i);
 
-  assert.equal(ear.diagnosis, 'Hipoacusia moderadamente grave neurosensorial izquierda');
-  assert.equal(ear.severity, 3);
-  assert.match(ear.description, /moderadamente grave de oído izquierdo/i);
+  const at70 = buildThresholds({ 500: 35, 1000: 50, 2000: 65, 4000: 70 });
+  const ear70 = evaluateEar('left', at70);
+  assert.equal(ear70.diagnosis, 'Hipoacusia severa neurosensorial izquierda');
+  assert.equal(ear70.severity, 3);
+  assert.doesNotMatch(ear70.diagnosis, /moderadamente grave/i);
+});
+
+test('Valores > 80 dB clasifican como Hipoacusia profunda', () => {
+  const profound = buildThresholds({ 500: 45, 1000: 65, 2000: 85 });
+  const ear = evaluateEar('right', profound);
+  assert.equal(ear.diagnosis, 'Hipoacusia profunda neurosensorial derecha');
+  assert.equal(ear.severity, 4);
 });
 
 test('Caso asimétrico (OD leve, OI moderada) usa recomendación de la severidad mayor', () => {

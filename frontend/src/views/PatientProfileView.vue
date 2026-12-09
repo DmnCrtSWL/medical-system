@@ -185,7 +185,7 @@ const getBmiBadge = (bmi?: number) => {
       <CardContent class="p-6">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div class="flex items-center gap-5">
-            <div class="w-20 h-20 rounded-3xl bg-gradient-to-tr from-mint-500 to-blue-600 text-white font-extrabold text-2xl flex items-center justify-center shadow-lg border-2 border-white/20">
+            <div class="w-20 h-20 rounded-3xl bg-gradient-to-tr from-navy-900 to-mint-500 text-white font-extrabold text-2xl flex items-center justify-center shadow-lg border-2 border-gold-400/30">
               {{ patient?.firstName.charAt(0) }}{{ patient?.lastName.charAt(0) }}
             </div>
             <div class="space-y-1">

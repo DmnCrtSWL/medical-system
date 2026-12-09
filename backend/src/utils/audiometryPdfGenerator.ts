@@ -261,7 +261,9 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
 
     // ─── ENCABEZADO ────────────────────────────────────────────────────────────
     const headerH = 48;
-    doc.roundedRect(margin, margin, contentW, headerH, 8).fill('#0A2540');
+    doc.roundedRect(margin, margin, contentW, headerH, 8).fill('#0B1F44');
+    // Filete dorado corporativo inferior del membrete
+    doc.rect(margin + 10, margin + headerH - 2, contentW - 20, 2).fill('#C8942A');
 
     const clinicLogoPath = resolveSafeUploadImage(data.clinicSettings?.logoUrl, '/uploads/logos/', 'logos');
     const companyLogoPath = resolveSafeUploadImage(data.company?.logoUrl, '/uploads/logos/', 'logos');
@@ -306,7 +308,7 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     doc
       .font('Helvetica')
       .fontSize(7.8)
-      .fillColor('#34D399')
+      .fillColor('#E0BC6B')
       .text(
         (data.clinicSettings?.serviceName || 'SERVICIOS DE SALUD OCUPACIONAL').toUpperCase(),
         titleX,
@@ -339,7 +341,7 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     doc
       .font('Helvetica-Bold')
       .fontSize(7.5)
-      .fillColor('#0A2540')
+      .fillColor('#0B1F44')
       .text('FICHA DE IDENTIFICACIÓN', margin + 10, y + 6);
 
     const col1X = margin + 10;
@@ -375,7 +377,7 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
       ? `Audiómetro ${data.device.brand} ${data.device.model} con calibración certificada: ${formatEsDate(data.device.calibrationDate)}.`
       : 'Audiómetro con calibración anual vigente.';
 
-    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0A2540').text('ANTECEDENTES Y EXPLORACIÓN', margin, y);
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0B1F44').text('ANTECEDENTES Y EXPLORACIÓN', margin, y);
     y += 11;
 
     const infoBlock = [
@@ -424,8 +426,8 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     // ─── DESCRIPCIÓN, DIAGNÓSTICO Y RECOMENDACIONES ────────────────────────────
     const halfW = (contentW - gap) / 2;
 
-    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0A2540').text('DESCRIPCIÓN OÍDO DERECHO:', margin, y);
-    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0A2540').text('DESCRIPCIÓN OÍDO IZQUIERDO:', margin + halfW + gap, y);
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0B1F44').text('DESCRIPCIÓN OÍDO DERECHO:', margin, y);
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0B1F44').text('DESCRIPCIÓN OÍDO IZQUIERDO:', margin + halfW + gap, y);
     y += 10;
 
     const descStartY = y;
@@ -449,16 +451,16 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
 
     doc.roundedRect(margin, y, halfW, diagBoxH, 5).fillAndStroke('#F1F5F9', '#CBD5E1');
     doc.font('Helvetica-Bold').fontSize(7).fillColor('#475569').text('DIAGNÓSTICO OÍDO DERECHO:', margin + 8, y + 5);
-    doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#0A2540').text(diagRight, margin + 8, y + 15, { width: halfW - 16 });
+    doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#0B1F44').text(diagRight, margin + 8, y + 15, { width: halfW - 16 });
 
     doc.roundedRect(margin + halfW + gap, y, halfW, diagBoxH, 5).fillAndStroke('#F1F5F9', '#CBD5E1');
     doc.font('Helvetica-Bold').fontSize(7).fillColor('#475569').text('DIAGNÓSTICO OÍDO IZQUIERDO:', margin + halfW + gap + 8, y + 5);
-    doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#0A2540').text(diagLeft, margin + halfW + gap + 8, y + 15, { width: halfW - 16 });
+    doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#0B1F44').text(diagLeft, margin + halfW + gap + 8, y + 15, { width: halfW - 16 });
 
     y += diagBoxH + 8;
 
     // Recomendaciones
-    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0A2540').text('RECOMENDACIONES:', margin, y);
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0B1F44').text('RECOMENDACIONES:', margin, y);
     y += 10;
     doc.font('Helvetica').fontSize(7.6).fillColor('#1E293B').text(recs, margin, y, { width: contentW });
     y = doc.y + 10;
@@ -512,7 +514,7 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     doc
       .font('Helvetica-Bold')
       .fontSize(7.8)
-      .fillColor('#0A2540')
+      .fillColor('#0B1F44')
       .text(docName, centerBlockX, lineY + 4, { width: centerBlockW, align: 'center' });
     if (credLine) {
       doc

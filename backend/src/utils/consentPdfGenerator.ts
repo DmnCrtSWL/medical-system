@@ -100,7 +100,9 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
     const contentW = doc.page.width - margin * 2;
 
     // Encabezado con soporte de logos
-    doc.roundedRect(margin, margin, contentW, 52, 8).fill('#0A2540');
+    doc.roundedRect(margin, margin, contentW, 52, 8).fill('#0B1F44');
+    // Filete dorado corporativo inferior del membrete
+    doc.rect(margin + 10, margin + 50, contentW - 20, 2).fill('#C8942A');
 
     const clinicLogoPath = resolveSafeLogo(data.clinicSettings?.logoUrl);
     const companyLogoPath = resolveSafeLogo(data.company?.logoUrl);
@@ -141,7 +143,7 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
     doc
       .font('Helvetica')
       .fontSize(8.2)
-      .fillColor('#34D399')
+      .fillColor('#E0BC6B')
       .text(
         (data.clinicSettings?.serviceName || 'SERVICIOS DE SALUD OCUPACIONAL').toUpperCase(),
         titleX,
@@ -159,7 +161,7 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
     doc
       .font('Helvetica-Bold')
       .fontSize(8)
-      .fillColor('#0A2540')
+      .fillColor('#0B1F44')
       .text('DATOS DEL TRABAJADOR', margin + 14, y + 10);
 
     const writeField = (label: string, val: string, fx: number, fy: number, w: number) => {
@@ -191,7 +193,7 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
     doc
       .font('Helvetica-Bold')
       .fontSize(9.5)
-      .fillColor('#0A2540')
+      .fillColor('#0B1F44')
       .text('DECLARACIÓN DE CONSENTIMIENTO', margin, y);
     y += 16;
 
@@ -242,7 +244,7 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
     doc
       .font('Helvetica-Bold')
       .fontSize(9)
-      .fillColor('#0A2540')
+      .fillColor('#0B1F44')
       .text(fullName, sigBoxX, y + 6, { width: sigBoxW, align: 'center' });
     doc
       .font('Helvetica')

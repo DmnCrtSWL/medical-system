@@ -269,14 +269,14 @@ const categoryLabels: Record<TransactionCategory, string> = {
 
       <!-- Balance Neto -->
       <Card class="border-none shadow-md bg-gradient-to-br from-navy-900 to-navy-800 text-white rounded-2xl relative overflow-hidden">
-        <div class="absolute -right-4 -bottom-4 w-24 h-24 bg-mint-500/10 rounded-full blur-2xl"></div>
+        <div class="absolute -right-4 -bottom-4 w-24 h-24 bg-gold-400/15 rounded-full blur-2xl"></div>
         <CardContent class="p-6 flex items-center gap-4">
-          <div class="w-14 h-14 rounded-2xl bg-mint-500/20 text-mint-400 flex items-center justify-center shrink-0 border border-mint-500/30">
+          <div class="w-14 h-14 rounded-2xl bg-gold-500/15 text-gold-300 flex items-center justify-center shrink-0 border border-gold-400/30">
             <DollarSign class="w-7 h-7" />
           </div>
           <div>
             <p class="text-xs font-semibold uppercase tracking-wider text-slate-300">Balance Neto</p>
-            <h3 class="text-2xl font-black text-mint-400 mt-1">
+            <h3 class="text-2xl font-black text-white mt-1">
               {{ formatCurrency(financeStore.summary?.netBalance) }}
             </h3>
           </div>

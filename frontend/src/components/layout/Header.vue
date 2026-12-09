@@ -36,9 +36,14 @@ const handleLogout = () => {
 
         <div class="text-right hidden sm:block">
           <p class="text-sm font-bold text-foreground leading-none mb-1">{{ authStore.user?.name || 'Panel de Control' }}</p>
-          <p class="text-[11px] text-mint-600 font-bold leading-none tracking-wide">{{ authStore.user?.role?.toUpperCase() === 'ADMIN' ? 'ADMINISTRADOR' : 'OPERATIVO' }}</p>
+          <p
+            class="text-[11px] font-bold leading-none tracking-wide"
+            :class="authStore.user?.role?.toUpperCase() === 'ADMIN' ? 'text-gold-600 dark:text-gold-400' : 'text-mint-600 dark:text-mint-300'"
+          >
+            {{ authStore.user?.role?.toUpperCase() === 'ADMIN' ? 'ADMINISTRADOR' : 'OPERATIVO' }}
+          </p>
         </div>
-        <div class="w-9 h-9 rounded-full bg-gradient-to-tr from-mint-400 to-blue-500 flex items-center justify-center text-white font-bold text-sm shadow-md ring-2 ring-background">
+        <div class="w-9 h-9 rounded-full bg-gradient-to-tr from-navy-900 via-mint-600 to-mint-400 flex items-center justify-center text-white font-bold text-sm shadow-md ring-2 ring-gold-400/35">
           {{ authStore.user?.name?.charAt(0) || 'A' }}
         </div>
         

@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { drawCollaborativePdfHeader, PDF_BRAND, type PdfClinicBranding } from './pdfBranding';
 
 export interface CompanyReceiptData {
   name: string;
@@ -7,6 +8,7 @@ export interface CompanyReceiptData {
   address?: string | null;
   email?: string | null;
   phone?: string | null;
+  logoUrl?: string | null;
 }
 
 export interface DoctorReceiptData {
@@ -26,6 +28,7 @@ export interface PaymentReceiptData {
   tariffLabel?: string | null;
   company: CompanyReceiptData;
   doctor?: DoctorReceiptData | null;
+  clinicSettings?: PdfClinicBranding | null;
 }
 
 /**
@@ -46,11 +49,11 @@ export const generateReceiptPdf = (data: PaymentReceiptData): Promise<Buffer> =>
       doc.on('end', () => resolve(Buffer.concat(buffers)));
       doc.on('error', (err: Error) => reject(err));
 
-      const primaryNavy = '#0f172a';
+      const primaryNavy = PDF_BRAND.navy;
       const secondaryNavy = '#1e293b';
-      const mintAccent = '#059669';
-      const emeraldGreen = '#10b981';
-      const borderGray = '#e2e8f0';
+      const mintAccent = PDF_BRAND.petrol;
+      const emeraldGreen = PDF_BRAND.petrol;
+      const borderGray = '#cbd5e1';
       const lightBg = '#f8fafc';
       const textMuted = '#64748b';
 
@@ -65,34 +68,51 @@ export const generateReceiptPdf = (data: PaymentReceiptData): Promise<Buffer> =>
         });
 
       // ==========================================
-      // ENCABEZADO Y BRANDING
+      // ENCABEZADO COLABORATIVO Y BRANDING
       // ==========================================
-      // Barra superior decorativa menta
-      doc.rect(40, 40, 532, 6).fill(emeraldGreen);
+      const serviceName = (data.clinicSettings?.serviceName || 'SERVICIOS MÉDICOS EMPRESARIALES').trim();
+      const folioLabel = data.folio ? `Folio: ${data.folio}` : `Ref: ${data.transactionId.slice(0, 12).toUpperCase()}`;
 
-      // Logotipo y nombre institucional
-      doc.fontSize(22).font('Helvetica-Bold').fillColor(primaryNavy).text('MEDSYS B2B', 40, 60);
+      drawCollaborativePdfHeader(doc, {
+        x: 40,
+        y: 36,
+        width: 532,
+        height: 54,
+        title: 'COMPROBANTE OFICIAL DE PAGO',
+        titleFontSize: 12.5,
+        subtitle: serviceName,
+        metaLine: `${folioLabel}  ·  Estatus: PAGO LIQUIDADO`,
+        clinicLogoUrl: data.clinicSettings?.logoUrl,
+        companyLogoUrl: data.company.logoUrl,
+        slotWidth: 60,
+        slotHeight: 34,
+      });
+
+      const clinicContactLine = [
+        data.clinicSettings?.address || null,
+        data.clinicSettings?.phone ? `Tel: ${data.clinicSettings.phone}` : null,
+        data.clinicSettings?.email || null,
+      ]
+        .filter(Boolean)
+        .join('  ·  ');
+
+      // Barra de estatus y contacto institucional
+      doc.roundedRect(40, 98, 532, 30, 6).fillAndStroke(lightBg, borderGray);
       doc
-        .fontSize(9)
-        .font('Helvetica-Bold')
-        .fillColor(mintAccent)
-        .text('SISTEMA INTEGRAL DE SALUD OCUPACIONAL & MEDICINA LABORAL', 40, 86);
-      doc
-        .fontSize(8)
+        .fontSize(7.8)
         .font('Helvetica')
         .fillColor(textMuted)
-        .text('Servicios Médicos Empresariales S.A. de C.V. | RFC: SME240815MD1\nAv. Empresarial 1050, Piso 8, Ciudad de México | contacto@dmncrt.com', 40, 100);
-
-      // Tarjeta de Estado en la esquina superior derecha
-      doc.roundedRect(380, 58, 192, 70, 8).fillAndStroke(lightBg, borderGray);
-      doc.fontSize(8.5).font('Helvetica-Bold').fillColor(textMuted).text('COMPROBANTE OFICIAL DE PAGO', 390, 72, { width: 172, align: 'center' });
-
-      // Badge de estado LIQUIDADO
-      doc.roundedRect(415, 92, 122, 22, 11).fill(emeraldGreen);
-      doc.fontSize(9.5).font('Helvetica-Bold').fillColor('#ffffff').text('PAGO LIQUIDADO', 415, 98, { width: 122, align: 'center' });
+        .text(
+          clinicContactLine || 'Sistema Integral de Salud Ocupacional & Medicina Laboral',
+          52,
+          109,
+          { width: 375, lineBreak: false, ellipsis: true }
+        );
+      doc.roundedRect(442, 103, 120, 20, 10).fill(PDF_BRAND.petrol);
+      doc.fontSize(8.5).font('Helvetica-Bold').fillColor('#ffffff').text('PAGO LIQUIDADO', 442, 109, { width: 120, align: 'center' });
 
       // Línea divisoria
-      doc.moveTo(40, 140).lineTo(572, 140).strokeColor(borderGray).lineWidth(1).stroke();
+      doc.moveTo(40, 140).lineTo(572, 140).strokeColor(borderGray).lineWidth(0.8).stroke();
 
       // ==========================================
       // METADATOS: CLIENTE Y EMISIÓN

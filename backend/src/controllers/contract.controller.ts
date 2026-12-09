@@ -269,6 +269,10 @@ export const downloadContractPdf = async (req: Request, res: Response): Promise<
       return;
     }
 
+    const clinicSettings = await prisma.clinicSettings.findUnique({
+      where: { id: 'default' },
+    });
+
     const pdfBuffer = await generateContractPdf({
       contractId: contract.id,
       startDate: contract.startDate,
@@ -286,6 +290,7 @@ export const downloadContractPdf = async (req: Request, res: Response): Promise<
         address: contract.company.address,
         phone: contract.company.phone,
         email: contract.company.email,
+        logoUrl: contract.company.logoUrl,
       },
       doctor: contract.doctor
         ? {
@@ -297,13 +302,15 @@ export const downloadContractPdf = async (req: Request, res: Response): Promise<
             email: contract.doctor.user.email,
           }
         : null,
+      clinicSettings,
     });
 
     const safeCompanyName = (contract.company.legalName || contract.company.name).replace(/[^a-zA-Z0-9_-]/g, '_');
     const filename = `Machote_Contrato_${safeCompanyName}_${contract.id.slice(0, 8)}.pdf`;
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
     res.setHeader('Content-Length', pdfBuffer.length);
     res.status(200).send(pdfBuffer);
   } catch (error: unknown) {

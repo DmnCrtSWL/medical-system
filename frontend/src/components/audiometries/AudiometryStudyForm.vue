@@ -675,9 +675,14 @@ const handleSave = async () => {
         <!-- SECCIÓN 5: Interpretación, Diagnóstico y Recomendaciones Automáticas -->
         <section class="p-5 rounded-2xl bg-muted/40 border border-border space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2 text-sm font-extrabold text-foreground">
-              <Sparkles class="w-4 h-4 text-mint-600" />
-              <span>5. Interpretación, Diagnóstico y Recomendaciones (BIAP / NOM-011)</span>
+            <div>
+              <div class="flex items-center gap-2 text-sm font-extrabold text-foreground">
+                <Sparkles class="w-4 h-4 text-mint-600" />
+                <span>5. Interpretación, Diagnóstico y Recomendaciones (NOM-011 / BIAP)</span>
+              </div>
+              <p class="text-[11px] text-muted-foreground mt-0.5">
+                Tabulador activo (3+ frecuencias &gt; 20 dB): <strong>0–20</strong> Normal · <strong>25–40</strong> Leve · <strong>45–55</strong> Moderada · <strong>60–80</strong> Severa · <strong>&gt;80</strong> Profunda
+              </p>
             </div>
             <div class="flex items-center gap-2">
               <span

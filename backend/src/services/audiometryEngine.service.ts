@@ -2,7 +2,7 @@ import { AUDIOMETRY_FREQUENCIES, type EarThresholds } from '../controllers/audio
 
 export type EarSide = 'right' | 'left';
 
-export type HearingSeverity = 0 | 1 | 2 | 3 | 4 | 5;
+export type HearingSeverity = 0 | 1 | 2 | 3 | 4;
 
 export interface EarEvaluation {
   side: EarSide;
@@ -105,7 +105,13 @@ export const evaluateEar = (side: EarSide, thresholds: EarThresholds | undefined
     };
   }
 
-  // >= 3 frecuencias fuera de rango (> 20 dB o sin respuesta): clasifica por severidad máxima
+  // >= 3 frecuencias fuera de rango (> 20 dB o sin respuesta):
+  // Tabulador clínico de salud ocupacional (pasos de 5 dB, sin categoría intermedia "moderadamente grave"):
+  //   0–20 dB: Normoacusia
+  //  21–40 dB (25–40): Hipoacusia leve
+  //  41–59 dB (45–55): Hipoacusia moderada
+  //  60–80 dB (60–80): Hipoacusia severa
+  //    >80 dB (85+):   Hipoacusia profunda
   const peak = maxDb ?? 25;
   let severity: HearingSeverity = 1;
   let gradeLabel = 'leve';
@@ -115,20 +121,16 @@ export const evaluateEar = (side: EarSide, thresholds: EarThresholds | undefined
     severity = 1;
     gradeLabel = 'leve';
     diagnosis = `Hipoacusia leve neurosensorial ${lateralityAdj}`;
-  } else if (peak <= 60) {
+  } else if (peak < 60) {
     severity = 2;
     gradeLabel = 'moderada';
     diagnosis = `Hipoacusia moderada neurosensorial ${lateralityAdj}`;
-  } else if (peak <= 70) {
-    severity = 3;
-    gradeLabel = 'moderadamente grave';
-    diagnosis = `Hipoacusia moderadamente grave neurosensorial ${lateralityAdj}`;
   } else if (peak <= 80) {
-    severity = 4;
+    severity = 3;
     gradeLabel = 'severa';
     diagnosis = `Hipoacusia severa neurosensorial ${lateralityAdj}`;
   } else {
-    severity = 5;
+    severity = 4;
     gradeLabel = 'profunda';
     diagnosis = `Hipoacusia profunda neurosensorial ${lateralityAdj}`;
   }
@@ -169,7 +171,6 @@ export const getRecommendationsForSeverity = (severity: HearingSeverity): string
       return 'Se recomienda seguimiento trimestral, así como uso de EPP adecuado y evitar zonas de ruido mayores a 85 dB.';
     case 3:
     case 4:
-    case 5:
     default:
       return 'Se recomienda seguimiento trimestral, reubicación de personal, prohibir zonas de alto ruido y valoración por otorrinolaringología y audiología.';
   }

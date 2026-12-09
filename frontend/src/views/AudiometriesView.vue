@@ -498,7 +498,7 @@ const calibrationLabel = (device: AudiometryDevice) => {
             <option value="NORMOACUSIA">Normoacusia Bilateral</option>
             <option value="LEVE">Hipoacusia Leve</option>
             <option value="MODERADA">Hipoacusia Moderada</option>
-            <option value="SEVERA">Moderadamente Grave / Severa / Profunda</option>
+            <option value="SEVERA">Hipoacusia Severa / Profunda</option>
           </select>
         </div>
       </CardHeader>

@@ -39,13 +39,26 @@ test('Oído derecho reporta lateralidad correcta (corrige bug de oído izquierdo
   assert.doesNotMatch(ear.description, /oído izquierdo/i);
 });
 
-test('Rango 61-70 dB genera Hipoacusia moderadamente grave (corrige FALSE en Excel)', () => {
-  const modSevere = buildThresholds({ 500: 35, 1000: 50, 2000: 65, 4000: 70 });
-  const ear = evaluateEar('left', modSevere);
+test('Valores en 60-80 dB clasifican como Hipoacusia severa (sin "moderadamente grave")', () => {
+  const at60 = buildThresholds({ 500: 35, 1000: 50, 2000: 60 });
+  const ear60 = evaluateEar('right', at60);
+  assert.equal(ear60.diagnosis, 'Hipoacusia severa neurosensorial derecha');
+  assert.equal(ear60.severity, 3);
+  assert.match(ear60.description, /severa de oído derecho/i);
 
-  assert.equal(ear.diagnosis, 'Hipoacusia moderadamente grave neurosensorial izquierda');
-  assert.equal(ear.severity, 3);
-  assert.match(ear.description, /moderadamente grave de oído izquierdo/i);
+  const at70 = buildThresholds({ 500: 35, 1000: 50, 2000: 65, 4000: 70 });
+  const ear70 = evaluateEar('left', at70);
+  assert.equal(ear70.diagnosis, 'Hipoacusia severa neurosensorial izquierda');
+  assert.equal(ear70.severity, 3);
+  assert.match(ear70.description, /severa de oído izquierdo/i);
+  assert.doesNotMatch(ear70.diagnosis, /moderadamente grave/i);
+});
+
+test('Valores > 80 dB clasifican como Hipoacusia profunda', () => {
+  const profound = buildThresholds({ 500: 45, 1000: 65, 2000: 85 });
+  const ear = evaluateEar('right', profound);
+  assert.equal(ear.diagnosis, 'Hipoacusia profunda neurosensorial derecha');
+  assert.equal(ear.severity, 4);
 });
 
 test('Caso asimétrico (OD leve, OI moderada) usa recomendación de la severidad mayor', () => {

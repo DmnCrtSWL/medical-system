@@ -1,7 +1,7 @@
 import { AUDIOMETRY_FREQUENCIES, type EarThresholds } from '../stores/audiometries';
 
 export type EarSide = 'right' | 'left';
-export type HearingSeverity = 0 | 1 | 2 | 3 | 4 | 5;
+export type HearingSeverity = 0 | 1 | 2 | 3 | 4;
 
 export interface EarEvaluation {
   side: EarSide;
@@ -110,20 +110,16 @@ export const evaluateEar = (side: EarSide, thresholds: EarThresholds | undefined
     severity = 1;
     gradeLabel = 'leve';
     diagnosis = `Hipoacusia leve neurosensorial ${lateralityAdj}`;
-  } else if (peak <= 60) {
+  } else if (peak < 60) {
     severity = 2;
     gradeLabel = 'moderada';
     diagnosis = `Hipoacusia moderada neurosensorial ${lateralityAdj}`;
-  } else if (peak <= 70) {
-    severity = 3;
-    gradeLabel = 'moderadamente grave';
-    diagnosis = `Hipoacusia moderadamente grave neurosensorial ${lateralityAdj}`;
   } else if (peak <= 80) {
-    severity = 4;
+    severity = 3;
     gradeLabel = 'severa';
     diagnosis = `Hipoacusia severa neurosensorial ${lateralityAdj}`;
   } else {
-    severity = 5;
+    severity = 4;
     gradeLabel = 'profunda';
     diagnosis = `Hipoacusia profunda neurosensorial ${lateralityAdj}`;
   }

@@ -83,7 +83,8 @@ export const evaluateEar = (side: EarSide, thresholds: EarThresholds | undefined
     if (allOutOfRange.length > 0) {
       const trendParts: string[] = [];
       if (outOfRangeResponsive.length > 0) {
-        trendParts.push(`en ${joinSpanishList(outOfRangeResponsive.map(String))} Hz`);
+        const freqLabel = outOfRangeResponsive.length === 1 ? 'la frecuencia' : 'las frecuencias';
+        trendParts.push(`en ${freqLabel} ${joinSpanishList(outOfRangeResponsive.map(String))} Hz`);
       }
       if (noResponseFrequencies.length > 0) {
         const srList = joinSpanishList(
@@ -91,7 +92,7 @@ export const evaluateEar = (side: EarSide, thresholds: EarThresholds | undefined
         );
         trendParts.push(`sin respuesta en ${srList}`);
       }
-      description = `Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad en parámetros dentro de la normalidad, con tendencia a hipoacusia leve neurosensorial (${trendParts.join(' y ')}).`;
+      description = `Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad en parámetros dentro de la normalidad, con tendencia a la hipoacusia leve neurosensorial ${trendParts.join(' y ')}.`;
     }
     return {
       side,
@@ -114,40 +115,38 @@ export const evaluateEar = (side: EarSide, thresholds: EarThresholds | undefined
   //    >80 dB (85+):   Hipoacusia profunda
   const peak = maxDb ?? 25;
   let severity: HearingSeverity = 1;
-  let gradeLabel = 'leve';
   let diagnosis = `Hipoacusia leve neurosensorial ${lateralityAdj}`;
 
   if (peak <= 40) {
     severity = 1;
-    gradeLabel = 'leve';
     diagnosis = `Hipoacusia leve neurosensorial ${lateralityAdj}`;
   } else if (peak < 60) {
     severity = 2;
-    gradeLabel = 'moderada';
     diagnosis = `Hipoacusia moderada neurosensorial ${lateralityAdj}`;
   } else if (peak <= 80) {
     severity = 3;
-    gradeLabel = 'severa';
     diagnosis = `Hipoacusia severa neurosensorial ${lateralityAdj}`;
   } else {
     severity = 4;
-    gradeLabel = 'profunda';
     diagnosis = `Hipoacusia profunda neurosensorial ${lateralityAdj}`;
   }
 
-  const parts: string[] = [];
+  // Redacción exacta conforme al machote oficial en Word (sin "que evidencian pérdida auditiva...")
+  const detailParts: string[] = [];
   if (outOfRangeResponsive.length > 0) {
-    parts.push(`en ${joinSpanishList(outOfRangeResponsive.map(String))} Hz`);
+    detailParts.push(`en ${joinSpanishList(outOfRangeResponsive.map(String))} Hz`);
   }
   if (noResponseFrequencies.length > 0) {
     const srText = joinSpanishList(
       noResponseFrequencies.map((item) => `${item.freq} Hz hasta ${item.db} dB`)
     );
-    parts.push(`sin respuesta en ${srText}`);
+    detailParts.push(`sin respuesta en ${srText}`);
   }
 
-  const detail = parts.length > 0 ? ` (${parts.join(' y ')})` : '';
-  const description = `Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad inferiores a la normalidad que evidencian pérdida auditiva ${gradeLabel} de ${earLabel}${detail}.`;
+  const description =
+    detailParts.length > 0
+      ? `Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad inferiores a la normalidad ${detailParts.join(' y ')}.`
+      : 'Gráfica audiométrica de trazo con umbrales de frecuencia e intensidad inferiores a la normalidad.';
 
   return {
     side,

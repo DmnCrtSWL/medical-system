@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   Activity,
@@ -21,6 +21,8 @@ import {
   Search,
   FileDown,
   PenTool,
+  Upload,
+  Image as ImageIcon,
 } from 'lucide-vue-next';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/card';
 import Button from '../components/ui/Button.vue';
@@ -74,6 +76,57 @@ const address = ref('');
 const phone = ref('');
 const email = ref('');
 const consentTemplate = ref('');
+const clinicLogoFile = ref<File | null>(null);
+const clinicLogoPreview = ref<string | null>(null);
+const currentClinicLogoUrl = ref<string | null>(null);
+const removeClinicLogo = ref(false);
+const clinicLogoInputRef = ref<HTMLInputElement | null>(null);
+
+const resolveLogoSrc = (url?: string | null) => {
+  if (!url) return '';
+  if (url.startsWith('http')) return url;
+  const normalized = url.startsWith('/') ? url : `/${url}`;
+  const apiBase = api.defaults.baseURL || '';
+  if (apiBase.startsWith('http')) {
+    return `${apiBase.replace(/\/api\/?$/, '')}${normalized}`;
+  }
+  return normalized;
+};
+
+const handleClinicLogoChange = (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  if (!input.files || input.files.length === 0) return;
+  const file = input.files[0];
+  if (!['image/png', 'image/jpeg'].includes(file.type)) {
+    alert('El logotipo debe ser una imagen PNG o JPG.');
+    input.value = '';
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    alert('El logotipo supera el máximo de 5 MB.');
+    input.value = '';
+    return;
+  }
+  if (clinicLogoPreview.value) URL.revokeObjectURL(clinicLogoPreview.value);
+  clinicLogoFile.value = file;
+  clinicLogoPreview.value = URL.createObjectURL(file);
+  removeClinicLogo.value = false;
+};
+
+const clearClinicLogo = () => {
+  clinicLogoFile.value = null;
+  if (clinicLogoPreview.value) URL.revokeObjectURL(clinicLogoPreview.value);
+  clinicLogoPreview.value = null;
+  if (clinicLogoInputRef.value) clinicLogoInputRef.value.value = '';
+  if (currentClinicLogoUrl.value) {
+    currentClinicLogoUrl.value = null;
+    removeClinicLogo.value = true;
+  }
+};
+
+onBeforeUnmount(() => {
+  if (clinicLogoPreview.value) URL.revokeObjectURL(clinicLogoPreview.value);
+});
 
 const canEditSettings = computed(() => {
   const role = authStore.user?.role?.toUpperCase() || '';
@@ -198,6 +251,11 @@ const syncSettingsForm = () => {
   phone.value = catalogStore.settings.phone || '';
   email.value = catalogStore.settings.email || '';
   consentTemplate.value = catalogStore.settings.consentTemplate || '';
+  currentClinicLogoUrl.value = catalogStore.settings.logoUrl || null;
+  clinicLogoFile.value = null;
+  if (clinicLogoPreview.value) URL.revokeObjectURL(clinicLogoPreview.value);
+  clinicLogoPreview.value = null;
+  removeClinicLogo.value = false;
 };
 
 onMounted(async () => {
@@ -298,15 +356,20 @@ const handleDeleteDevice = async (device: AudiometryDevice) => {
 const handleSaveSettings = async () => {
   isSavingSettings.value = true;
   try {
-    await catalogStore.saveSettings({
-      serviceName: serviceName.value.trim(),
-      address: address.value.trim(),
-      phone: phone.value.trim(),
-      email: email.value.trim(),
-      consentTemplate: consentTemplate.value.trim(),
-    });
+    const formData = new FormData();
+    formData.append('serviceName', serviceName.value.trim());
+    formData.append('address', address.value.trim());
+    formData.append('phone', phone.value.trim());
+    formData.append('email', email.value.trim());
+    formData.append('consentTemplate', consentTemplate.value.trim());
+    if (clinicLogoFile.value) {
+      formData.append('logoFile', clinicLogoFile.value);
+    } else if (removeClinicLogo.value) {
+      formData.append('removeLogoFile', 'true');
+    }
+    await catalogStore.saveSettings(formData);
     syncSettingsForm();
-    showBanner('Pie de página institucional guardado correctamente.');
+    showBanner('Configuración institucional guardada correctamente.');
   } catch (err) {
     alert(err instanceof Error ? err.message : 'Error al guardar la configuración.');
   } finally {
@@ -735,6 +798,48 @@ const calibrationLabel = (device: AudiometryDevice) => {
           <div>
             <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Nombre del Servicio / Clínica</label>
             <Input v-model="serviceName" placeholder="Ej. Servicios de Salud Ocupacional" :disabled="!canEditSettings || isSavingSettings" />
+          </div>
+
+          <!-- Logotipo Institucional / Encabezado PDF -->
+          <div class="space-y-1.5">
+            <label class="block text-xs font-bold text-muted-foreground uppercase flex items-center gap-1.5">
+              <ImageIcon class="w-3.5 h-3.5 text-mint-500" /> Logotipo Institucional (Encabezado PDF — PNG/JPG)
+            </label>
+            <div
+              class="border-2 border-dashed border-border hover:border-mint-500/50 rounded-2xl p-4 text-center transition-colors bg-muted/40 flex flex-col items-center justify-center gap-2"
+              :class="canEditSettings ? 'cursor-pointer' : 'opacity-70'"
+              @click="canEditSettings && clinicLogoInputRef?.click()"
+            >
+              <input
+                ref="clinicLogoInputRef"
+                type="file"
+                accept="image/png,image/jpeg"
+                class="hidden"
+                :disabled="!canEditSettings"
+                @change="handleClinicLogoChange"
+              />
+              <template v-if="clinicLogoPreview || currentClinicLogoUrl">
+                <img
+                  :src="clinicLogoPreview || resolveLogoSrc(currentClinicLogoUrl)"
+                  alt="Logotipo institucional"
+                  class="max-h-16 object-contain bg-white rounded-xl p-1.5 border border-border"
+                />
+                <button
+                  v-if="canEditSettings"
+                  type="button"
+                  class="text-rose-500 hover:underline text-xs font-bold cursor-pointer"
+                  @click.stop="clearClinicLogo"
+                >
+                  Quitar logotipo
+                </button>
+              </template>
+              <template v-else>
+                <Upload class="w-5 h-5 text-mint-600" />
+                <span class="text-xs text-muted-foreground font-medium">
+                  Subir logotipo para el encabezado del PDF (PNG o JPG)
+                </span>
+              </template>
+            </div>
           </div>
 
           <div>

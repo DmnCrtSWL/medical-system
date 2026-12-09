@@ -30,6 +30,7 @@ export interface AudiometryPdfData {
   company: {
     name: string;
     legalName?: string | null;
+    logoUrl?: string | null;
   };
   doctor?: {
     specialty?: string | null;
@@ -51,6 +52,7 @@ export interface AudiometryPdfData {
     address?: string | null;
     phone?: string | null;
     email?: string | null;
+    logoUrl?: string | null;
   } | null;
 }
 
@@ -258,31 +260,70 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     const recs = data.recommendations || fallbackEval.recommendations;
 
     // ─── ENCABEZADO ────────────────────────────────────────────────────────────
-    doc.roundedRect(margin, margin, contentW, 44, 8).fill('#0A2540');
+    const headerH = 48;
+    doc.roundedRect(margin, margin, contentW, headerH, 8).fill('#0A2540');
+
+    const clinicLogoPath = resolveSafeUploadImage(data.clinicSettings?.logoUrl, '/uploads/logos/', 'logos');
+    const companyLogoPath = resolveSafeUploadImage(data.company?.logoUrl, '/uploads/logos/', 'logos');
+
+    let titleX = margin + 14;
+    if (clinicLogoPath) {
+      doc.roundedRect(margin + 8, margin + 6, 56, 36, 6).fill('#FFFFFF');
+      try {
+        doc.image(clinicLogoPath, margin + 11, margin + 8, {
+          fit: [50, 32],
+          align: 'center',
+          valign: 'center',
+        });
+        titleX = margin + 72;
+      } catch {
+        // Ignorar logo incompatible
+      }
+    }
+
+    let dateRightEdge = margin + contentW - 14;
+    if (companyLogoPath) {
+      const boxW = 64;
+      const boxX = margin + contentW - boxW - 8;
+      doc.roundedRect(boxX, margin + 6, boxW, 36, 6).fill('#FFFFFF');
+      try {
+        doc.image(companyLogoPath, boxX + 3, margin + 8, {
+          fit: [boxW - 6, 32],
+          align: 'center',
+          valign: 'center',
+        });
+        dateRightEdge = boxX - 10;
+      } catch {
+        // Ignorar logo incompatible
+      }
+    }
+
     doc
       .font('Helvetica-Bold')
-      .fontSize(14)
+      .fontSize(13.5)
       .fillColor('#FFFFFF')
-      .text('EXAMEN AUDIOMÉTRICO', margin + 14, margin + 10);
+      .text('EXAMEN AUDIOMÉTRICO', titleX, margin + 10, { lineBreak: false });
     doc
       .font('Helvetica')
-      .fontSize(8)
+      .fontSize(7.8)
       .fillColor('#34D399')
       .text(
         (data.clinicSettings?.serviceName || 'SERVICIOS DE SALUD OCUPACIONAL').toUpperCase(),
-        margin + 14,
-        margin + 28
+        titleX,
+        margin + 28,
+        { width: Math.max(120, dateRightEdge - titleX - 120), ellipsis: true, lineBreak: false }
       );
     doc
       .font('Helvetica-Bold')
-      .fontSize(8.5)
+      .fontSize(8)
       .fillColor('#FFFFFF')
-      .text(`Fecha: ${formatEsDate(data.studyDate)}`, margin + contentW - 190, margin + 16, {
-        width: 176,
+      .text(`Fecha: ${formatEsDate(data.studyDate)}`, dateRightEdge - 155, margin + 19, {
+        width: 155,
         align: 'right',
+        lineBreak: false,
       });
 
-    let y = margin + 54;
+    let y = margin + 56;
 
     // ─── FICHA DE IDENTIFICACIÓN ───────────────────────────────────────────────
     const fullName = `${data.patient.firstName} ${data.patient.lastName}`.trim().toUpperCase();

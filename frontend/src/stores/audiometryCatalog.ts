@@ -128,10 +128,12 @@ export const useAudiometryCatalogStore = defineStore('audiometryCatalog', () => 
     }
   };
 
-  const saveSettings = async (payload: Partial<ClinicSettings>) => {
+  const saveSettings = async (payload: Partial<ClinicSettings> | FormData) => {
     error.value = null;
     try {
-      const response = await api.put('/clinic-settings', payload);
+      const response = await api.put('/clinic-settings', payload, {
+        headers: payload instanceof FormData ? { 'Content-Type': undefined } : undefined,
+      });
       settings.value = response.data.settings;
       return response.data.settings as ClinicSettings;
     } catch (err) {

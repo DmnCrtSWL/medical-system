@@ -7,8 +7,9 @@ const UPLOADS_ROOT = path.join(__dirname, '../../uploads');
 const LICENSES_DIR = path.join(UPLOADS_ROOT, 'licenses');
 const SIGNATURES_DIR = path.join(UPLOADS_ROOT, 'signatures');
 const STAMPS_DIR = path.join(UPLOADS_ROOT, 'stamps');
+const LOGOS_DIR = path.join(UPLOADS_ROOT, 'logos');
 
-[LICENSES_DIR, SIGNATURES_DIR, STAMPS_DIR].forEach((dir) => {
+[LICENSES_DIR, SIGNATURES_DIR, STAMPS_DIR, LOGOS_DIR].forEach((dir) => {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -145,3 +146,27 @@ export const uploadSpreadsheet = multer({
     fileSize: 10 * 1024 * 1024,
   },
 });
+
+const logoStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    cb(null, LOGOS_DIR);
+  },
+  filename: (_req, file, cb) => {
+    cb(null, sanitizeFilename(file.originalname, file.mimetype));
+  },
+});
+
+export const uploadLogo = multer({
+  storage: logoStorage,
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (SIGNATURE_MIMES.includes(file.mimetype) && SIGNATURE_EXTS.includes(ext)) {
+      cb(null, true);
+    } else {
+      cb(new Error('El logotipo debe ser una imagen PNG o JPEG (compatible con PDF).'));
+    }
+  },
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+  },
+}).single('logoFile');

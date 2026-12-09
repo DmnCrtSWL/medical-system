@@ -8,7 +8,7 @@ import {
 } from '../controllers/company.controller';
 import { importPatientsFromSpreadsheet } from '../controllers/patient.controller';
 import { authenticateToken, authorizeRole } from '../middlewares/auth.middleware';
-import { uploadSpreadsheet } from '../middlewares/upload.middleware';
+import { uploadSpreadsheet, uploadLogo } from '../middlewares/upload.middleware';
 
 const router = Router();
 
@@ -17,8 +17,8 @@ router.use(authenticateToken);
 
 router.get('/', getCompanies);
 router.get('/:id', getCompanyById);
-router.post('/', createCompany);
-router.put('/:id', updateCompany);
+router.post('/', uploadLogo, createCompany);
+router.put('/:id', uploadLogo, updateCompany);
 router.delete('/:id', deleteCompany);
 router.post(
   '/:companyId/patients/import',

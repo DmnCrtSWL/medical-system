@@ -214,7 +214,7 @@ export const downloadConsentPdf = async (req: Request, res: Response): Promise<v
               jobTitle: true,
             },
           },
-          company: { select: { name: true } },
+          company: { select: { name: true, logoUrl: true } },
         },
       }),
       prisma.clinicSettings.findUnique({ where: { id: 'default' } }),

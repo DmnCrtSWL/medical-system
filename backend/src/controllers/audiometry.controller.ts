@@ -70,6 +70,7 @@ const studyInclude = {
       id: true,
       name: true,
       legalName: true,
+      logoUrl: true,
     },
   },
   doctor: {

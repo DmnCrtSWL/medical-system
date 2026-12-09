@@ -148,30 +148,82 @@ const selectedPatient = computed(
   () => companyPatients.value.find((p) => p.id === selectedPatientId.value) || null
 );
 
-const filteredPatients = computed(() => {
-  const q = patientSearch.value.trim().toLowerCase();
-  const matches = !q
-    ? companyPatients.value
-    : companyPatients.value.filter((p) => {
-        const full = `${p.firstName} ${p.lastName}`.toLowerCase();
-        return (
-          full.includes(q) ||
-          (p.employeeNumber && p.employeeNumber.toLowerCase().includes(q)) ||
-          (p.workArea && p.workArea.toLowerCase().includes(q))
-        );
-      });
-  const sliced = matches.slice(0, 60);
-  if (selectedPatientId.value && !sliced.some((p) => p.id === selectedPatientId.value)) {
-    const current = companyPatients.value.find((p) => p.id === selectedPatientId.value);
-    if (current) return [current, ...sliced];
-  }
-  return sliced;
+const isPatientDropdownOpen = ref(false);
+const highlightedPatientIdx = ref(0);
+const patientSearchInputRef = ref<HTMLInputElement | null>(null);
+
+const normalizeSearchText = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+const allMatchingPatients = computed(() => {
+  const raw = patientSearch.value.trim();
+  if (!raw) return [];
+  const tokens = normalizeSearchText(raw).split(/\s+/).filter(Boolean);
+  return companyPatients.value.filter((p) => {
+    const haystack = normalizeSearchText(
+      `${p.firstName} ${p.lastName} ${p.employeeNumber || ''} ${p.workArea || ''} ${p.jobTitle || ''}`
+    );
+    return tokens.every((tok) => haystack.includes(tok));
+  });
 });
 
-const hasMorePatients = computed(() => {
-  const q = patientSearch.value.trim();
-  return !q && companyPatients.value.length > 60;
+const visiblePatientMatches = computed(() => allMatchingPatients.value.slice(0, 12));
+
+watch(patientSearch, () => {
+  highlightedPatientIdx.value = 0;
+  if (patientSearch.value.trim().length > 0) {
+    isPatientDropdownOpen.value = true;
+  }
 });
+
+const selectPatient = (p: PatientOption) => {
+  selectedPatientId.value = p.id;
+  patientSearch.value = '';
+  isPatientDropdownOpen.value = false;
+  highlightedPatientIdx.value = 0;
+};
+
+const clearSelectedPatient = () => {
+  if (isEditing.value) return;
+  selectedPatientId.value = '';
+  patientSearch.value = '';
+  isPatientDropdownOpen.value = true;
+  setTimeout(() => {
+    patientSearchInputRef.value?.focus();
+  }, 20);
+};
+
+const handlePatientKeydown = (e: KeyboardEvent) => {
+  const list = visiblePatientMatches.value;
+  if (e.key === 'Escape') {
+    isPatientDropdownOpen.value = false;
+    return;
+  }
+  if (!list.length) return;
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    isPatientDropdownOpen.value = true;
+    highlightedPatientIdx.value = (highlightedPatientIdx.value + 1) % list.length;
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    isPatientDropdownOpen.value = true;
+    highlightedPatientIdx.value = (highlightedPatientIdx.value - 1 + list.length) % list.length;
+  } else if (e.key === 'Enter' && isPatientDropdownOpen.value) {
+    e.preventDefault();
+    const chosen = list[highlightedPatientIdx.value] || list[0];
+    if (chosen) selectPatient(chosen);
+  }
+};
+
+const handlePatientInputBlur = () => {
+  // Retardo breve para permitir clic/tap en alguna opción antes de cerrar
+  setTimeout(() => {
+    isPatientDropdownOpen.value = false;
+  }, 150);
+};
 
 const computeAge = (dob?: string | null): string => {
   if (!dob) return 'N/D';
@@ -253,6 +305,8 @@ const loadPatientsForCompany = async (compId: string) => {
 const hydrateForm = async () => {
   formError.value = '';
   patientSearch.value = '';
+  isPatientDropdownOpen.value = false;
+  highlightedPatientIdx.value = 0;
 
   if (props.editingStudy) {
     const s = props.editingStudy;
@@ -323,6 +377,7 @@ watch(
 const handleCompanyChange = async () => {
   selectedPatientId.value = '';
   patientSearch.value = '';
+  isPatientDropdownOpen.value = false;
   await loadPatientsForCompany(companyId.value);
 };
 
@@ -422,37 +477,152 @@ const handleSave = async () => {
               </select>
             </div>
 
-            <div>
-              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Buscar Empleado (Nombre / Ficha)</label>
-              <div class="relative">
-                <Search class="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                <Input
-                  v-model="patientSearch"
-                  placeholder="Filtrar padrón..."
-                  class="pl-9 rounded-xl"
-                  :disabled="isEditing"
-                />
-              </div>
-            </div>
+            <!-- Buscador Predictivo de Empleado Evaluado (sin desplegar toda la BD) -->
+            <div class="md:col-span-2 relative">
+              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">
+                Empleado Evaluado *
+                <span v-if="!isLoadingPatients && companyPatients.length > 0" class="normal-case font-medium text-muted-foreground/80">
+                  ({{ companyPatients.length }} en padrón)
+                </span>
+              </label>
 
-            <div>
-              <label class="block text-xs font-bold text-muted-foreground uppercase mb-1">Empleado Evaluado *</label>
-              <select
-                v-model="selectedPatientId"
-                :disabled="isEditing || isLoadingPatients"
-                class="w-full bg-card border border-border text-foreground text-sm rounded-xl px-3 py-2.5 font-semibold focus:outline-none focus:ring-2 focus:ring-mint-500"
-                required
+              <!-- Estado seleccionado -->
+              <div
+                v-if="selectedPatient"
+                class="flex items-center justify-between gap-2 w-full bg-card border border-mint-500/45 rounded-xl px-3 py-2 shadow-xs"
               >
-                <option value="" disabled>
-                  {{ isLoadingPatients ? 'Cargando padrón...' : 'Selecciona trabajador...' }}
-                </option>
-                <option v-for="p in filteredPatients" :key="p.id" :value="p.id">
-                  {{ p.employeeNumber ? `[${p.employeeNumber}] ` : '' }}{{ p.firstName }} {{ p.lastName }}
-                </option>
-              </select>
-              <p v-if="hasMorePatients" class="text-[11px] text-amber-600 dark:text-amber-300 mt-1 font-semibold">
-                Mostrando 60 de {{ companyPatients.length }} empleados. Usa el buscador para filtrar.
-              </p>
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <img
+                    v-if="selectedPatient.photoUrl"
+                    :src="resolveUploadUrl(selectedPatient.photoUrl)"
+                    :alt="`${selectedPatient.firstName} ${selectedPatient.lastName}`"
+                    class="w-7 h-7 rounded-lg object-cover shrink-0 border border-border"
+                  />
+                  <div
+                    v-else
+                    class="w-7 h-7 rounded-lg bg-mint-500/15 text-mint-700 dark:text-mint-300 font-bold text-xs flex items-center justify-center shrink-0"
+                  >
+                    {{ selectedPatient.firstName.charAt(0) }}{{ (selectedPatient.lastName || '').charAt(0) }}
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-sm font-bold text-foreground truncate">
+                      {{ selectedPatient.firstName }} {{ selectedPatient.lastName }}
+                    </p>
+                  </div>
+                  <span
+                    v-if="selectedPatient.employeeNumber"
+                    class="px-2 py-0.5 rounded-md bg-muted border border-border font-mono text-[11px] font-bold text-foreground shrink-0"
+                  >
+                    {{ selectedPatient.employeeNumber }}
+                  </span>
+                </div>
+
+                <button
+                  v-if="!isEditing"
+                  type="button"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shrink-0 cursor-pointer"
+                  @click="clearSelectedPatient"
+                >
+                  <X class="w-3.5 h-3.5" /> Cambiar
+                </button>
+              </div>
+
+              <!-- Campo de búsqueda en vivo -->
+              <div v-else class="relative">
+                <Search class="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
+                <input
+                  ref="patientSearchInputRef"
+                  v-model="patientSearch"
+                  type="text"
+                  autocomplete="off"
+                  :disabled="isEditing || isLoadingPatients"
+                  :placeholder="isLoadingPatients ? 'Cargando padrón...' : 'Escribe nombre, apellido o número de ficha...'"
+                  class="flex h-11 w-full rounded-xl border border-input bg-card pl-10 pr-9 py-2.5 text-sm font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-mint-500 disabled:opacity-50"
+                  @focus="isPatientDropdownOpen = true"
+                  @blur="handlePatientInputBlur"
+                  @keydown="handlePatientKeydown"
+                />
+                <button
+                  v-if="patientSearch"
+                  type="button"
+                  aria-label="Limpiar búsqueda"
+                  class="absolute right-2.5 top-2.5 p-1 rounded-lg text-slate-400 hover:text-foreground hover:bg-muted cursor-pointer"
+                  @mousedown.prevent="patientSearch = ''"
+                >
+                  <X class="w-4 h-4" />
+                </button>
+
+                <!-- Resultados predictivos debajo del campo -->
+                <div
+                  v-if="isPatientDropdownOpen && !isLoadingPatients"
+                  class="absolute left-0 right-0 mt-1.5 bg-card border border-border rounded-2xl shadow-xl z-30 overflow-hidden"
+                >
+                  <div
+                    v-if="!patientSearch.trim()"
+                    class="px-4 py-3 text-xs text-muted-foreground flex items-center gap-2"
+                  >
+                    <Search class="w-3.5 h-3.5 text-mint-500 shrink-0" />
+                    <span v-if="companyPatients.length > 0">
+                      Escribe el nombre, apellido o número de ficha para buscar entre <strong>{{ companyPatients.length }}</strong> trabajadores.
+                    </span>
+                    <span v-else>
+                      Esta empresa aún no tiene trabajadores registrados.
+                    </span>
+                  </div>
+
+                  <div
+                    v-else-if="visiblePatientMatches.length === 0"
+                    class="px-4 py-3.5 text-xs text-muted-foreground text-center"
+                  >
+                    No se encontraron empleados que coincidan con <strong class="text-foreground">“{{ patientSearch.trim() }}”</strong>.
+                  </div>
+
+                  <ul v-else class="max-h-64 overflow-y-auto divide-y divide-border/60">
+                    <li
+                      v-for="(p, idx) in visiblePatientMatches"
+                      :key="p.id"
+                      class="px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                      :class="idx === highlightedPatientIdx ? 'bg-mint-500/12 text-foreground' : 'hover:bg-muted/70 text-foreground'"
+                      @mouseenter="highlightedPatientIdx = idx"
+                      @mousedown.prevent="selectPatient(p)"
+                    >
+                      <div class="flex items-center gap-2.5 min-w-0">
+                        <img
+                          v-if="p.photoUrl"
+                          :src="resolveUploadUrl(p.photoUrl)"
+                          :alt="`${p.firstName} ${p.lastName}`"
+                          class="w-8 h-8 rounded-lg object-cover border border-border shrink-0"
+                        />
+                        <div
+                          v-else
+                          class="w-8 h-8 rounded-lg bg-mint-500/10 text-mint-700 dark:text-mint-300 font-bold text-xs flex items-center justify-center shrink-0"
+                        >
+                          {{ p.firstName.charAt(0) }}{{ (p.lastName || '').charAt(0) }}
+                        </div>
+                        <div class="min-w-0">
+                          <p class="text-sm font-bold truncate">{{ p.firstName }} {{ p.lastName }}</p>
+                          <p class="text-[11px] text-muted-foreground truncate">
+                            {{ [p.workArea, p.jobTitle].filter(Boolean).join(' · ') || 'Sin área / puesto' }}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        v-if="p.employeeNumber"
+                        class="px-2 py-0.5 rounded-md bg-muted border border-border font-mono text-[11px] font-bold text-foreground shrink-0"
+                      >
+                        {{ p.employeeNumber }}
+                      </span>
+                    </li>
+                  </ul>
+
+                  <div
+                    v-if="allMatchingPatients.length > visiblePatientMatches.length"
+                    class="px-3.5 py-2 bg-muted/60 border-t border-border text-[11px] font-semibold text-muted-foreground text-center"
+                  >
+                    Mostrando {{ visiblePatientMatches.length }} de {{ allMatchingPatients.length }} coincidencias — sigue escribiendo para refinar.
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 

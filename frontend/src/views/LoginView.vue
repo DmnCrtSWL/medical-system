@@ -47,10 +47,15 @@ const handleLogin = async () => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-navy-900 flex items-center justify-center p-4">
-    <Card class="max-w-md w-full border border-slate-800 shadow-2xl">
-      <CardHeader class="text-center">
-        <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-mint-100 text-mint-600 mx-auto mb-2">
+  <div class="min-h-screen bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 flex items-center justify-center p-4 relative overflow-hidden">
+    <!-- Subtle Ambient Brand Glows -->
+    <div class="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-mint-500/15 blur-3xl"></div>
+    <div class="pointer-events-none absolute -bottom-28 -right-20 w-96 h-96 rounded-full bg-gold-500/10 blur-3xl"></div>
+
+    <Card class="max-w-md w-full border border-white/10 shadow-2xl overflow-hidden relative z-10">
+      <div class="h-1 w-full bg-gradient-to-r from-navy-900 via-mint-500 to-gold-500"></div>
+      <CardHeader class="text-center pt-7">
+        <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-navy-900 text-gold-400 ring-4 ring-gold-500/15 shadow-md mx-auto mb-2.5">
           <Building2 class="w-6 h-6" />
         </div>
         <CardTitle class="text-2xl">Iniciar Sesión</CardTitle>

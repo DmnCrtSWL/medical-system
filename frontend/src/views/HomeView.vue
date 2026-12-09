@@ -2,7 +2,7 @@
 import { computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card';
-import { Building2, FileText, DollarSign, Stethoscope } from 'lucide-vue-next';
+import { Building2, FileText, DollarSign, Stethoscope, Ear } from 'lucide-vue-next';
 import Button from '../components/ui/Button.vue';
 import { useAuthStore } from '../stores/auth';
 import { useCompanyStore } from '../stores/companies';
@@ -19,9 +19,9 @@ onMounted(() => {
   if (authStore.token && !authStore.user) {
     authStore.fetchProfile();
   }
-  companyStore.fetchCompanies();
-  contractStore.fetchContracts();
-  doctorStore.fetchDoctors();
+  if (!companyStore.companies.length) companyStore.fetchCompanies();
+  if (!contractStore.contracts.length) contractStore.fetchContracts();
+  if (!doctorStore.doctors.length) doctorStore.fetchDoctors();
 });
 
 const stats = computed(() => {
@@ -67,11 +67,17 @@ const recentCompanies = computed(() => {
 
 <template>
   <div>
-    <header class="flex justify-between items-center mb-10">
+    <header class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-8 sm:mb-10">
       <div>
-        <h2 class="text-3xl font-bold text-foreground transition-colors duration-300">Resumen Corporativo B2B</h2>
-        <p class="text-muted-foreground transition-colors duration-300 mt-1">Métricas y administración general de la clínica.</p>
+        <h2 class="text-2xl sm:text-3xl font-bold text-foreground transition-colors duration-300">Resumen Corporativo B2B</h2>
+        <p class="text-muted-foreground transition-colors duration-300 mt-1 text-sm sm:text-base">Métricas y administración general de la clínica.</p>
       </div>
+      <Button
+        class="bg-mint-500 hover:bg-mint-600 text-white rounded-xl font-bold gap-2 shadow-sm self-start sm:self-auto cursor-pointer"
+        @click="router.push('/audiometries')"
+      >
+        <Ear class="w-4 h-4" /> Ir a Audiometrías
+      </Button>
     </header>
 
     <!-- Stats Grid -->
@@ -96,7 +102,7 @@ const recentCompanies = computed(() => {
         <Card class="border-border shadow-sm h-full">
           <CardHeader class="flex flex-row items-center justify-between border-b border-border pb-4">
             <CardTitle class="text-lg font-bold text-foreground transition-colors duration-300">Cartera de Empresas B2B</CardTitle>
-            <Button variant="outline" size="sm" class="text-mint-600 border-mint-200 hover:bg-mint-50" @click="router.push('/companies')">Gestionar</Button>
+            <Button variant="outline" size="sm" class="text-mint-600 dark:text-mint-300 border-mint-200 dark:border-mint-400/30 hover:bg-mint-50 dark:hover:bg-mint-500/15" @click="router.push('/companies')">Gestionar</Button>
           </CardHeader>
           <CardContent class="p-0">
             <div v-if="recentCompanies.length === 0" class="p-8 text-center text-muted-foreground text-sm">
@@ -127,11 +133,12 @@ const recentCompanies = computed(() => {
 
       <!-- Generador de Contratos -->
       <div>
-        <Card class="border-border shadow-sm h-full bg-gradient-to-br from-navy-900 to-navy-800 text-white relative overflow-hidden">
-          <div class="absolute top-0 right-0 w-32 h-32 bg-mint-500 rounded-full mix-blend-screen filter blur-3xl opacity-20"></div>
+        <Card class="border-navy-800 shadow-sm h-full bg-gradient-to-br from-navy-900 via-navy-900 to-navy-800 text-white relative overflow-hidden">
+          <div class="absolute top-0 right-0 w-36 h-36 bg-gold-400 rounded-full mix-blend-screen filter blur-3xl opacity-15"></div>
+          <div class="absolute -bottom-10 -left-10 w-32 h-32 bg-mint-400 rounded-full mix-blend-screen filter blur-3xl opacity-15"></div>
           <CardHeader>
             <CardTitle class="text-lg font-bold text-white flex items-center gap-2">
-              <FileText class="w-5 h-5 text-mint-400" /> Nuevo Contrato
+              <FileText class="w-5 h-5 text-gold-400" /> Nuevo Contrato
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -139,11 +146,11 @@ const recentCompanies = computed(() => {
               Generador automatizado de contratos en PDF para nuevas afiliaciones corporativas B2B.
             </p>
             <div class="space-y-4">
-              <div class="p-3 bg-navy-950/50 rounded-xl border border-navy-700 flex items-center justify-between">
-                <span class="text-sm text-slate-300 font-medium">Convenio Legal de Servicios</span>
-                <span class="text-xs text-mint-400 bg-mint-400/10 px-2.5 py-1 rounded-lg font-semibold">PDF Oficial</span>
+              <div class="p-3 bg-navy-950/60 rounded-xl border border-navy-700/80 flex items-center justify-between">
+                <span class="text-sm text-slate-200 font-medium">Convenio Legal de Servicios</span>
+                <span class="text-xs text-gold-300 bg-gold-500/15 border border-gold-400/25 px-2.5 py-1 rounded-lg font-semibold">PDF Oficial</span>
               </div>
-              <Button class="w-full bg-mint-500 hover:bg-mint-600 text-foreground transition-colors duration-300 font-bold mt-4 shadow-lg shadow-mint-500/30" @click="router.push('/contracts')">
+              <Button class="w-full bg-mint-500 hover:bg-mint-400 text-white transition-colors duration-300 font-bold mt-4 shadow-lg shadow-navy-950/40" @click="router.push('/contracts')">
                 Generar Documento
               </Button>
             </div>

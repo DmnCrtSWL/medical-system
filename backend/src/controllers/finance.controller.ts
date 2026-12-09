@@ -373,6 +373,10 @@ export const downloadTransactionReceipt = async (req: Request, res: Response): P
     const txDate = new Date(transaction.date);
     const periodLabel = `${monthNames[txDate.getMonth()]} ${txDate.getFullYear()}`;
 
+    const clinicSettings = await prisma.clinicSettings.findUnique({
+      where: { id: 'default' },
+    });
+
     const receiptData: PaymentReceiptData = {
       folio: transaction.folio ?? undefined,
       transactionId: transaction.id,
@@ -388,6 +392,7 @@ export const downloadTransactionReceipt = async (req: Request, res: Response): P
         address: transaction.company.address,
         email: transaction.company.email,
         phone: transaction.company.phone,
+        logoUrl: transaction.company.logoUrl,
       } : {
         name: 'Cliente General / Mostrador',
         legalName: 'Público en General',
@@ -401,6 +406,7 @@ export const downloadTransactionReceipt = async (req: Request, res: Response): P
         licenseId: transaction.doctor.licenseId,
         specialty: transaction.doctor.specialty,
       } : null,
+      clinicSettings,
     };
 
     const pdfBuffer = await generateReceiptPdf(receiptData);
@@ -486,6 +492,10 @@ export const settleTransaction = async (req: Request, res: Response): Promise<vo
       const txDate = new Date(updatedTx.date);
       const periodLabel = `${monthNames[txDate.getMonth()]} ${txDate.getFullYear()}`;
 
+      const clinicSettings = await prisma.clinicSettings.findUnique({
+        where: { id: 'default' },
+      });
+
       const receiptData: PaymentReceiptData = {
         folio,
         transactionId: updatedTx.id,
@@ -501,12 +511,14 @@ export const settleTransaction = async (req: Request, res: Response): Promise<vo
           address: updatedTx.company.address,
           email: updatedTx.company.email,
           phone: updatedTx.company.phone,
+          logoUrl: updatedTx.company.logoUrl,
         },
         doctor: updatedTx.doctor ? {
           name: updatedTx.doctor.user.name,
           licenseId: updatedTx.doctor.licenseId,
           specialty: updatedTx.doctor.specialty,
         } : null,
+        clinicSettings,
       };
 
       try {

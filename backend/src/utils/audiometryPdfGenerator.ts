@@ -26,15 +26,18 @@ export interface AudiometryPdfData {
     dateOfBirth?: Date | null;
     workArea?: string | null;
     jobTitle?: string | null;
+    photoUrl?: string | null;
   };
   company: {
     name: string;
     legalName?: string | null;
+    logoUrl?: string | null;
   };
   doctor?: {
     specialty?: string | null;
     licenseId?: string | null;
     ssaRegistry?: string | null;
+    university?: string | null;
     signatureUrl?: string | null;
     stampUrl?: string | null;
     user: {
@@ -44,6 +47,8 @@ export interface AudiometryPdfData {
   device?: {
     brand: string;
     model: string;
+    serialNumber?: string | null;
+    calibrationCert?: string | null;
     calibrationDate: Date;
   } | null;
   clinicSettings?: {
@@ -51,6 +56,7 @@ export interface AudiometryPdfData {
     address?: string | null;
     phone?: string | null;
     email?: string | null;
+    logoUrl?: string | null;
   } | null;
 }
 
@@ -257,32 +263,110 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     const diagLeft = data.diagnosisLeft || fallbackEval.left.diagnosis;
     const recs = data.recommendations || fallbackEval.recommendations;
 
-    // ─── ENCABEZADO ────────────────────────────────────────────────────────────
-    doc.roundedRect(margin, margin, contentW, 44, 8).fill('#0A2540');
+    // ─── ENCABEZADO COLABORATIVO (TÍTULO + LOCKUP DUAL DE LOGOS) ──────────────
+    const headerH = 54;
+    doc.roundedRect(margin, margin, contentW, headerH, 8).fill('#0B1F44');
+    // Filete dorado corporativo inferior del membrete
+    doc.rect(margin + 10, margin + headerH - 2, contentW - 20, 2).fill('#C8942A');
+
+    const clinicLogoPath = resolveSafeUploadImage(data.clinicSettings?.logoUrl, '/uploads/logos/', 'logos');
+    const companyLogoPath = resolveSafeUploadImage(data.company?.logoUrl, '/uploads/logos/', 'logos');
+
+    const titleX = margin + 14;
+    let textMaxW = contentW - 28;
+
+    const pillH = 40;
+    const pillY = margin + 6;
+    const slotW = 64;
+    const slotH = 34;
+
+    if (clinicLogoPath && companyLogoPath) {
+      // Lockup colaborativo equilibrado: ambos logos al mismo nivel con divisor sutil
+      const dividerGap = 12;
+      const padX = 8;
+      const pillW = padX * 2 + slotW * 2 + dividerGap;
+      const pillX = margin + contentW - pillW - 8;
+
+      doc.roundedRect(pillX, pillY, pillW, pillH, 7).fill('#FFFFFF');
+      // Divisor vertical sutil entre proveedor y empresa cliente
+      const dividerX = pillX + padX + slotW + dividerGap / 2;
+      doc
+        .save()
+        .strokeColor('#CBD5E1')
+        .lineWidth(0.75)
+        .moveTo(dividerX, pillY + 7)
+        .lineTo(dividerX, pillY + pillH - 7)
+        .stroke()
+        .restore();
+
+      try {
+        doc.image(clinicLogoPath, pillX + padX, pillY + (pillH - slotH) / 2, {
+          fit: [slotW, slotH],
+          align: 'center',
+          valign: 'center',
+        });
+      } catch {
+        // Ignorar logo incompatible
+      }
+      try {
+        doc.image(companyLogoPath, dividerX + dividerGap / 2, pillY + (pillH - slotH) / 2, {
+          fit: [slotW, slotH],
+          align: 'center',
+          valign: 'center',
+        });
+      } catch {
+        // Ignorar logo incompatible
+      }
+      textMaxW = pillX - titleX - 12;
+    } else if (clinicLogoPath || companyLogoPath) {
+      const singleLogo = clinicLogoPath || companyLogoPath;
+      const pillW = slotW + 16;
+      const pillX = margin + contentW - pillW - 8;
+      doc.roundedRect(pillX, pillY, pillW, pillH, 7).fill('#FFFFFF');
+      if (singleLogo) {
+        try {
+          doc.image(singleLogo, pillX + 8, pillY + (pillH - slotH) / 2, {
+            fit: [slotW, slotH],
+            align: 'center',
+            valign: 'center',
+          });
+        } catch {
+          // Ignorar logo incompatible
+        }
+      }
+      textMaxW = pillX - titleX - 12;
+    }
+
     doc
       .font('Helvetica-Bold')
-      .fontSize(14)
+      .fontSize(13.5)
       .fillColor('#FFFFFF')
-      .text('EXAMEN AUDIOMÉTRICO', margin + 14, margin + 10);
+      .text('EXAMEN AUDIOMÉTRICO', titleX, margin + 8, {
+        width: Math.max(160, textMaxW),
+        ellipsis: true,
+        lineBreak: false,
+      });
     doc
-      .font('Helvetica')
-      .fontSize(8)
-      .fillColor('#34D399')
+      .font('Helvetica-Bold')
+      .fontSize(7.6)
+      .fillColor('#E0BC6B')
       .text(
         (data.clinicSettings?.serviceName || 'SERVICIOS DE SALUD OCUPACIONAL').toUpperCase(),
-        margin + 14,
-        margin + 28
+        titleX,
+        margin + 25,
+        { width: Math.max(160, textMaxW), ellipsis: true, lineBreak: false }
       );
     doc
-      .font('Helvetica-Bold')
-      .fontSize(8.5)
-      .fillColor('#FFFFFF')
-      .text(`Fecha: ${formatEsDate(data.studyDate)}`, margin + contentW - 190, margin + 16, {
-        width: 176,
-        align: 'right',
+      .font('Helvetica')
+      .fontSize(7.6)
+      .fillColor('#CBD5E1')
+      .text(`Fecha de estudio: ${formatEsDate(data.studyDate)}`, titleX, margin + 37, {
+        width: Math.max(160, textMaxW),
+        ellipsis: true,
+        lineBreak: false,
       });
 
-    let y = margin + 54;
+    let y = margin + headerH + 8;
 
     // ─── FICHA DE IDENTIFICACIÓN ───────────────────────────────────────────────
     const fullName = `${data.patient.firstName} ${data.patient.lastName}`.trim().toUpperCase();
@@ -294,15 +378,21 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
           : 'N/D';
     const ageLabel = computeAgeLabel(data.patient.dateOfBirth, data.studyDate);
 
-    doc.roundedRect(margin, y, contentW, 66, 6).fillAndStroke('#F8FAFC', '#CBD5E1');
+    const patientPhotoPath = resolveSafeUploadImage(data.patient.photoUrl, '/uploads/photos/', 'photos');
+    const cardH = 68;
+
+    doc.roundedRect(margin, y, contentW, cardH, 6).fillAndStroke('#F8FAFC', '#CBD5E1');
     doc
       .font('Helvetica-Bold')
       .fontSize(7.5)
-      .fillColor('#0A2540')
+      .fillColor('#0B1F44')
       .text('FICHA DE IDENTIFICACIÓN', margin + 10, y + 6);
 
+    const textAreaW = patientPhotoPath ? contentW - 72 : contentW - 20;
     const col1X = margin + 10;
-    const col2X = margin + contentW * 0.54;
+    const col1W = Math.round(textAreaW * 0.54);
+    const col2X = col1X + col1W + 8;
+    const col2W = Math.max(100, textAreaW - col1W - 8);
 
     const writeField = (label: string, value: string, fx: number, fy: number, w: number) => {
       const prefix = `${label}: `;
@@ -320,21 +410,42 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
         });
     };
 
-    writeField('NOMBRE', fullName, col1X, y + 19, contentW * 0.5);
-    writeField('EDAD / SEXO', `${ageLabel}  |  ${genderLabel}`, col2X, y + 19, contentW * 0.44);
-    writeField('EMPRESA', data.company.name.toUpperCase(), col1X, y + 32, contentW * 0.5);
-    writeField('NO. EMPLEADO', data.patient.employeeNumber || '—', col2X, y + 32, contentW * 0.44);
-    writeField('ÁREA DE TRABAJO', data.patient.workArea || '—', col1X, y + 45, contentW * 0.5);
-    writeField('PUESTO', data.patient.jobTitle || '—', col2X, y + 45, contentW * 0.44);
+    writeField('NOMBRE', fullName, col1X, y + 19, col1W);
+    writeField('EDAD / SEXO', `${ageLabel}  |  ${genderLabel}`, col2X, y + 19, col2W);
+    writeField('EMPRESA', data.company.name.toUpperCase(), col1X, y + 32, col1W);
+    writeField('NO. EMPLEADO', data.patient.employeeNumber || '—', col2X, y + 32, col2W);
+    writeField('ÁREA DE TRABAJO', data.patient.workArea || '—', col1X, y + 45, col1W);
+    writeField('PUESTO', data.patient.jobTitle || '—', col2X, y + 45, col2W);
 
-    y += 74;
+    if (patientPhotoPath) {
+      const photoBoxW = 50;
+      const photoBoxH = 56;
+      const photoBoxX = margin + contentW - photoBoxW - 8;
+      const photoBoxY = y + 6;
+      doc.roundedRect(photoBoxX, photoBoxY, photoBoxW, photoBoxH, 5).fillAndStroke('#FFFFFF', '#CBD5E1');
+      try {
+        doc.image(patientPhotoPath, photoBoxX + 2, photoBoxY + 2, {
+          fit: [photoBoxW - 4, photoBoxH - 4],
+          align: 'center',
+          valign: 'center',
+        });
+      } catch {
+        // Ignorar foto incompatible
+      }
+    }
+
+    y += cardH + 8;
 
     // ─── ANTECEDENTES Y OTOSCOPÍA ──────────────────────────────────────────────
+    const deviceMeta = [
+      data.device?.serialNumber ? `Serie: ${data.device.serialNumber}` : null,
+      data.device?.calibrationCert ? `Cert.: ${data.device.calibrationCert}` : null,
+    ].filter(Boolean);
     const deviceLine = data.device
-      ? `Audiómetro ${data.device.brand} ${data.device.model} con calibración certificada: ${formatEsDate(data.device.calibrationDate)}.`
+      ? `Audiómetro ${data.device.brand} ${data.device.model}${deviceMeta.length ? ` (${deviceMeta.join(' · ')})` : ''} con calibración certificada: ${formatEsDate(data.device.calibrationDate)}.`
       : 'Audiómetro con calibración anual vigente.';
 
-    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0A2540').text('ANTECEDENTES Y EXPLORACIÓN', margin, y);
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0B1F44').text('ANTECEDENTES Y EXPLORACIÓN', margin, y);
     y += 11;
 
     const infoBlock = [
@@ -383,8 +494,8 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     // ─── DESCRIPCIÓN, DIAGNÓSTICO Y RECOMENDACIONES ────────────────────────────
     const halfW = (contentW - gap) / 2;
 
-    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0A2540').text('DESCRIPCIÓN OÍDO DERECHO:', margin, y);
-    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0A2540').text('DESCRIPCIÓN OÍDO IZQUIERDO:', margin + halfW + gap, y);
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0B1F44').text('DESCRIPCIÓN OÍDO DERECHO:', margin, y);
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0B1F44').text('DESCRIPCIÓN OÍDO IZQUIERDO:', margin + halfW + gap, y);
     y += 10;
 
     const descStartY = y;
@@ -408,16 +519,16 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
 
     doc.roundedRect(margin, y, halfW, diagBoxH, 5).fillAndStroke('#F1F5F9', '#CBD5E1');
     doc.font('Helvetica-Bold').fontSize(7).fillColor('#475569').text('DIAGNÓSTICO OÍDO DERECHO:', margin + 8, y + 5);
-    doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#0A2540').text(diagRight, margin + 8, y + 15, { width: halfW - 16 });
+    doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#0B1F44').text(diagRight, margin + 8, y + 15, { width: halfW - 16 });
 
     doc.roundedRect(margin + halfW + gap, y, halfW, diagBoxH, 5).fillAndStroke('#F1F5F9', '#CBD5E1');
     doc.font('Helvetica-Bold').fontSize(7).fillColor('#475569').text('DIAGNÓSTICO OÍDO IZQUIERDO:', margin + halfW + gap + 8, y + 5);
-    doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#0A2540').text(diagLeft, margin + halfW + gap + 8, y + 15, { width: halfW - 16 });
+    doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#0B1F44').text(diagLeft, margin + halfW + gap + 8, y + 15, { width: halfW - 16 });
 
     y += diagBoxH + 8;
 
     // Recomendaciones
-    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0A2540').text('RECOMENDACIONES:', margin, y);
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0B1F44').text('RECOMENDACIONES:', margin, y);
     y += 10;
     doc.font('Helvetica').fontSize(7.6).fillColor('#1E293B').text(recs, margin, y, { width: contentW });
     y = doc.y + 10;
@@ -461,9 +572,14 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     doc.strokeColor('#94A3B8').lineWidth(0.7).moveTo(centerBlockX + 20, lineY).lineTo(centerBlockX + centerBlockW - 20, lineY).stroke();
 
     const docName = data.doctor?.user?.name?.toUpperCase() || 'MÉDICO CERTIFICADOR';
+    const specialtyLine = data.doctor?.specialty?.trim() || '';
     const credLine = [
       data.doctor?.licenseId ? `C.P. ${data.doctor.licenseId}` : null,
-      data.doctor?.ssaRegistry ? `SSA ${data.doctor.ssaRegistry}` : null,
+      data.doctor?.ssaRegistry
+        ? /^ssa/i.test(data.doctor.ssaRegistry.trim())
+          ? data.doctor.ssaRegistry.trim()
+          : `SSA ${data.doctor.ssaRegistry.trim()}`
+        : null,
     ]
       .filter(Boolean)
       .join('   ·   ');
@@ -471,14 +587,23 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     doc
       .font('Helvetica-Bold')
       .fontSize(7.8)
-      .fillColor('#0A2540')
+      .fillColor('#0B1F44')
       .text(docName, centerBlockX, lineY + 4, { width: centerBlockW, align: 'center' });
+    let docLineY = lineY + 14;
+    if (specialtyLine) {
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(6.8)
+        .fillColor('#16697A')
+        .text(specialtyLine, centerBlockX, docLineY, { width: centerBlockW, align: 'center' });
+      docLineY += 9;
+    }
     if (credLine) {
       doc
         .font('Helvetica')
         .fontSize(7)
         .fillColor('#475569')
-        .text(credLine, centerBlockX, lineY + 14, { width: centerBlockW, align: 'center' });
+        .text(credLine, centerBlockX, docLineY, { width: centerBlockW, align: 'center' });
     }
 
     // ─── PIE DE PÁGINA INSTITUCIONAL Y NORMATIVA ───────────────────────────────

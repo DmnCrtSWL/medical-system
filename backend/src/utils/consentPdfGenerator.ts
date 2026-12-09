@@ -20,12 +20,14 @@ export interface ConsentPdfData {
   };
   company: {
     name: string;
+    logoUrl?: string | null;
   };
   clinicSettings?: {
     serviceName: string;
     address?: string | null;
     phone?: string | null;
     email?: string | null;
+    logoUrl?: string | null;
   } | null;
 }
 
@@ -67,6 +69,25 @@ const resolveSafeConsentSignature = (url: string | null | undefined): string | n
   return null;
 };
 
+const resolveSafeLogo = (url: string | null | undefined): string | null => {
+  if (!url || !url.startsWith('/uploads/logos/')) return null;
+  try {
+    const baseDir = path.resolve(__dirname, '../../uploads/logos');
+    const filename = path.basename(url);
+    if (!filename || filename === '.' || filename === '..') return null;
+    const ext = path.extname(filename).toLowerCase();
+    if (!['.png', '.jpg', '.jpeg'].includes(ext)) return null;
+    const fullPath = path.resolve(baseDir, filename);
+    if (!fullPath.startsWith(baseDir + path.sep)) return null;
+    if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+      return fullPath;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+};
+
 export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> => {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'LETTER', margin: 48 });
@@ -78,26 +99,99 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
     const margin = 48;
     const contentW = doc.page.width - margin * 2;
 
-    // Encabezado
-    doc.roundedRect(margin, margin, contentW, 50, 8).fill('#0A2540');
+    // Encabezado colaborativo con lockup dual de logos al mismo nivel
+    const headerH = 54;
+    doc.roundedRect(margin, margin, contentW, headerH, 8).fill('#0B1F44');
+    // Filete dorado corporativo inferior del membrete
+    doc.rect(margin + 10, margin + headerH - 2, contentW - 20, 2).fill('#C8942A');
+
+    const clinicLogoPath = resolveSafeLogo(data.clinicSettings?.logoUrl);
+    const companyLogoPath = resolveSafeLogo(data.company?.logoUrl);
+
+    const titleX = margin + 14;
+    let textMaxW = contentW - 28;
+
+    const pillH = 40;
+    const pillY = margin + 6;
+    const slotW = 60;
+    const slotH = 34;
+
+    if (clinicLogoPath && companyLogoPath) {
+      const dividerGap = 12;
+      const padX = 8;
+      const pillW = padX * 2 + slotW * 2 + dividerGap;
+      const pillX = margin + contentW - pillW - 8;
+
+      doc.roundedRect(pillX, pillY, pillW, pillH, 7).fill('#FFFFFF');
+      const dividerX = pillX + padX + slotW + dividerGap / 2;
+      doc
+        .save()
+        .strokeColor('#CBD5E1')
+        .lineWidth(0.75)
+        .moveTo(dividerX, pillY + 7)
+        .lineTo(dividerX, pillY + pillH - 7)
+        .stroke()
+        .restore();
+
+      try {
+        doc.image(clinicLogoPath, pillX + padX, pillY + (pillH - slotH) / 2, {
+          fit: [slotW, slotH],
+          align: 'center',
+          valign: 'center',
+        });
+      } catch {
+        // Ignorar
+      }
+      try {
+        doc.image(companyLogoPath, dividerX + dividerGap / 2, pillY + (pillH - slotH) / 2, {
+          fit: [slotW, slotH],
+          align: 'center',
+          valign: 'center',
+        });
+      } catch {
+        // Ignorar
+      }
+      textMaxW = pillX - titleX - 12;
+    } else if (clinicLogoPath || companyLogoPath) {
+      const singleLogo = clinicLogoPath || companyLogoPath;
+      const pillW = slotW + 16;
+      const pillX = margin + contentW - pillW - 8;
+      doc.roundedRect(pillX, pillY, pillW, pillH, 7).fill('#FFFFFF');
+      if (singleLogo) {
+        try {
+          doc.image(singleLogo, pillX + 8, pillY + (pillH - slotH) / 2, {
+            fit: [slotW, slotH],
+            align: 'center',
+            valign: 'center',
+          });
+        } catch {
+          // Ignorar
+        }
+      }
+      textMaxW = pillX - titleX - 12;
+    }
+
     doc
       .font('Helvetica-Bold')
-      .fontSize(13.5)
+      .fontSize(12)
       .fillColor('#FFFFFF')
-      .text('CONSENTIMIENTO INFORMADO — ESTUDIO AUDIOMÉTRICO', margin + 16, margin + 12, {
-        width: contentW - 32,
+      .text('CONSENTIMIENTO INFORMADO — AUDIOMETRÍA', titleX, margin + 12, {
+        width: Math.max(150, textMaxW),
+        lineBreak: false,
+        ellipsis: true,
       });
     doc
-      .font('Helvetica')
-      .fontSize(8.5)
-      .fillColor('#34D399')
+      .font('Helvetica-Bold')
+      .fontSize(7.8)
+      .fillColor('#E0BC6B')
       .text(
         (data.clinicSettings?.serviceName || 'SERVICIOS DE SALUD OCUPACIONAL').toUpperCase(),
-        margin + 16,
-        margin + 31
+        titleX,
+        margin + 31,
+        { width: Math.max(150, textMaxW), lineBreak: false, ellipsis: true }
       );
 
-    let y = margin + 68;
+    let y = margin + headerH + 14;
 
     // Datos del trabajador
     const fullName = `${data.patient.firstName} ${data.patient.lastName}`.trim().toUpperCase();
@@ -107,7 +201,7 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
     doc
       .font('Helvetica-Bold')
       .fontSize(8)
-      .fillColor('#0A2540')
+      .fillColor('#0B1F44')
       .text('DATOS DEL TRABAJADOR', margin + 14, y + 10);
 
     const writeField = (label: string, val: string, fx: number, fy: number, w: number) => {
@@ -139,7 +233,7 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
     doc
       .font('Helvetica-Bold')
       .fontSize(9.5)
-      .fillColor('#0A2540')
+      .fillColor('#0B1F44')
       .text('DECLARACIÓN DE CONSENTIMIENTO', margin, y);
     y += 16;
 
@@ -190,7 +284,7 @@ export const generateConsentPdfBuffer = (data: ConsentPdfData): Promise<Buffer> 
     doc
       .font('Helvetica-Bold')
       .fontSize(9)
-      .fillColor('#0A2540')
+      .fillColor('#0B1F44')
       .text(fullName, sigBoxX, y + 6, { width: sigBoxW, align: 'center' });
     doc
       .font('Helvetica')

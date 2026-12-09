@@ -5,6 +5,7 @@ import { X, PenTool, CheckCircle2, FileDown, AlertCircle } from 'lucide-vue-next
 import Button from '../ui/Button.vue';
 import SignaturePad from './SignaturePad.vue';
 import api from '../../services/api';
+import { openOrDownloadPdf } from '../../lib/pdfDownload';
 import type { AudiometryStudy } from '../../stores/audiometries';
 
 const DEFAULT_LEGAL_TEXT =
@@ -89,20 +90,12 @@ const downloadPdf = async () => {
   const id = savedConsentId.value || props.study?.informedConsent?.id;
   if (!id) return;
   isDownloading.value = true;
+  errorMessage.value = '';
   try {
-    const res = await api.get(`/consents/${id}/pdf`, { responseType: 'blob' });
-    const blob = new Blob([res.data], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
     const safeTag = (props.study?.patient.employeeNumber || id.slice(0, 8)).replace(/[^a-zA-Z0-9_-]/g, '_');
-    link.download = `consentimiento-${safeTag}.pdf`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await openOrDownloadPdf(`/consents/${id}/pdf`, `consentimiento-${safeTag}.pdf`);
   } catch {
-    errorMessage.value = 'No se pudo descargar el PDF del consentimiento.';
+    errorMessage.value = 'No se pudo abrir el PDF del consentimiento.';
   } finally {
     isDownloading.value = false;
   }

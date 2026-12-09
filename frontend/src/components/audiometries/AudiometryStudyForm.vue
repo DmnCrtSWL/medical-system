@@ -14,12 +14,14 @@ import {
   Activity,
   Sparkles,
   RotateCcw,
+  Camera,
 } from 'lucide-vue-next';
 import Button from '../ui/Button.vue';
 import Input from '../ui/Input.vue';
 import ThresholdMatrixInput from './ThresholdMatrixInput.vue';
 import AudiogramChart from './AudiogramChart.vue';
 import { evaluateAudiometry } from '../../lib/audiometryEngine';
+import { compressImageToJpeg, resolveUploadUrl } from '../../lib/imageUpload';
 import api from '../../services/api';
 import type { Company } from '../../stores/companies';
 import type { Doctor } from '../../stores/doctors';
@@ -41,6 +43,7 @@ interface PatientOption {
   dateOfBirth?: string | null;
   workArea?: string | null;
   jobTitle?: string | null;
+  photoUrl?: string | null;
   companyId: string;
 }
 
@@ -78,6 +81,32 @@ const diagnosisRight = ref('');
 const diagnosisLeft = ref('');
 const recommendations = ref('');
 const isManuallyEdited = ref(false);
+const isUploadingWorkerPhoto = ref(false);
+const workerPhotoInputRef = ref<HTMLInputElement | null>(null);
+
+const handleWorkerPhotoUpload = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const targetPatient = selectedPatient.value;
+  if (!input.files || input.files.length === 0 || !targetPatient) return;
+  isUploadingWorkerPhoto.value = true;
+  try {
+    const compressed = await compressImageToJpeg(input.files[0]);
+    const formData = new FormData();
+    formData.append('photoFile', compressed);
+    const res = await api.put(`/patients/${targetPatient.id}`, formData);
+    const newPhotoUrl = res.data?.photoUrl || null;
+    const found = companyPatients.value.find((p) => p.id === targetPatient.id);
+    if (found) found.photoUrl = newPhotoUrl;
+    if (props.editingStudy?.patient && props.editingStudy.patient.id === targetPatient.id) {
+      props.editingStudy.patient.photoUrl = newPhotoUrl;
+    }
+  } catch {
+    alert('No se pudo guardar la fotografía del trabajador.');
+  } finally {
+    isUploadingWorkerPhoto.value = false;
+    input.value = '';
+  }
+};
 
 const liveEvaluation = computed(() =>
   evaluateAudiometry(thresholdsRight.value, thresholdsLeft.value)
@@ -427,33 +456,77 @@ const handleSave = async () => {
             </div>
           </div>
 
-          <!-- Resumen precargado del empleado -->
+          <!-- Resumen precargado del empleado + Fotografía para PDF -->
           <div
             v-if="selectedPatient"
-            class="grid grid-cols-2 sm:grid-cols-5 gap-3 p-3.5 rounded-2xl bg-card border border-mint-500/25 text-xs"
+            class="flex flex-col sm:flex-row sm:items-center gap-3.5 p-3.5 rounded-2xl bg-card border border-mint-500/25 text-xs"
           >
-            <div>
-              <span class="block text-[10px] font-bold uppercase text-muted-foreground">Ficha</span>
-              <span class="font-mono font-bold text-foreground">{{ selectedPatient.employeeNumber || '—' }}</span>
+            <div class="flex items-center gap-3 shrink-0">
+              <div class="w-14 h-14 rounded-2xl bg-muted border border-border overflow-hidden flex items-center justify-center shrink-0">
+                <img
+                  v-if="selectedPatient.photoUrl"
+                  :src="resolveUploadUrl(selectedPatient.photoUrl)"
+                  :alt="`${selectedPatient.firstName} ${selectedPatient.lastName}`"
+                  class="w-full h-full object-cover"
+                />
+                <Camera v-else class="w-5 h-5 text-muted-foreground" />
+              </div>
+              <div class="sm:hidden">
+                <p class="font-bold text-foreground text-xs">Foto del Trabajador</p>
+                <button
+                  type="button"
+                  :disabled="isUploadingWorkerPhoto"
+                  class="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-mint-500/15 text-mint-700 dark:text-mint-300 border border-mint-500/30 font-bold text-[11px] cursor-pointer"
+                  @click="workerPhotoInputRef?.click()"
+                >
+                  <Camera class="w-3.5 h-3.5" />
+                  {{ isUploadingWorkerPhoto ? 'Subiendo...' : selectedPatient.photoUrl ? 'Cambiar Foto' : 'Tomar / Subir Foto' }}
+                </button>
+              </div>
             </div>
-            <div>
-              <span class="block text-[10px] font-bold uppercase text-muted-foreground">Sexo</span>
-              <span class="font-bold text-foreground">
-                {{ selectedPatient.gender === 'M' ? 'Masculino' : selectedPatient.gender === 'F' ? 'Femenino' : 'N/D' }}
-              </span>
+
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 flex-1 min-w-0">
+              <div>
+                <span class="block text-[10px] font-bold uppercase text-muted-foreground">Ficha</span>
+                <span class="font-mono font-bold text-foreground">{{ selectedPatient.employeeNumber || '—' }}</span>
+              </div>
+              <div>
+                <span class="block text-[10px] font-bold uppercase text-muted-foreground">Sexo</span>
+                <span class="font-bold text-foreground">
+                  {{ selectedPatient.gender === 'M' ? 'Masculino' : selectedPatient.gender === 'F' ? 'Femenino' : 'N/D' }}
+                </span>
+              </div>
+              <div>
+                <span class="block text-[10px] font-bold uppercase text-muted-foreground">Edad</span>
+                <span class="font-bold text-foreground">{{ computeAge(selectedPatient.dateOfBirth) }}</span>
+              </div>
+              <div>
+                <span class="block text-[10px] font-bold uppercase text-muted-foreground">Área</span>
+                <span class="font-bold text-foreground">{{ selectedPatient.workArea || '—' }}</span>
+              </div>
+              <div>
+                <span class="block text-[10px] font-bold uppercase text-muted-foreground">Puesto</span>
+                <span class="font-bold text-foreground">{{ selectedPatient.jobTitle || '—' }}</span>
+              </div>
             </div>
-            <div>
-              <span class="block text-[10px] font-bold uppercase text-muted-foreground">Edad</span>
-              <span class="font-bold text-foreground">{{ computeAge(selectedPatient.dateOfBirth) }}</span>
-            </div>
-            <div>
-              <span class="block text-[10px] font-bold uppercase text-muted-foreground">Área</span>
-              <span class="font-bold text-foreground">{{ selectedPatient.workArea || '—' }}</span>
-            </div>
-            <div>
-              <span class="block text-[10px] font-bold uppercase text-muted-foreground">Puesto</span>
-              <span class="font-bold text-foreground">{{ selectedPatient.jobTitle || '—' }}</span>
-            </div>
+
+            <input
+              ref="workerPhotoInputRef"
+              type="file"
+              accept="image/*"
+              capture="user"
+              class="hidden"
+              @change="handleWorkerPhotoUpload"
+            />
+            <button
+              type="button"
+              :disabled="isUploadingWorkerPhoto"
+              class="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-mint-500/15 hover:bg-mint-500/25 text-mint-700 dark:text-mint-300 border border-mint-500/30 font-bold text-xs shrink-0 cursor-pointer transition-colors"
+              @click="workerPhotoInputRef?.click()"
+            >
+              <Camera class="w-4 h-4" />
+              {{ isUploadingWorkerPhoto ? 'Subiendo...' : selectedPatient.photoUrl ? 'Cambiar Foto' : 'Agregar Foto' }}
+            </button>
           </div>
 
           <!-- Médico, Audiómetro y Fecha -->
@@ -675,9 +748,14 @@ const handleSave = async () => {
         <!-- SECCIÓN 5: Interpretación, Diagnóstico y Recomendaciones Automáticas -->
         <section class="p-5 rounded-2xl bg-muted/40 border border-border space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2 text-sm font-extrabold text-foreground">
-              <Sparkles class="w-4 h-4 text-mint-600" />
-              <span>5. Interpretación, Diagnóstico y Recomendaciones (BIAP / NOM-011)</span>
+            <div>
+              <div class="flex items-center gap-2 text-sm font-extrabold text-foreground">
+                <Sparkles class="w-4 h-4 text-mint-600" />
+                <span>5. Interpretación, Diagnóstico y Recomendaciones (NOM-011 / BIAP)</span>
+              </div>
+              <p class="text-[11px] text-muted-foreground mt-0.5">
+                Tabulador activo (3+ frecuencias &gt; 20 dB): <strong>0–20</strong> Normal · <strong>25–40</strong> Leve · <strong>45–55</strong> Moderada · <strong>60–80</strong> Severa · <strong>&gt;80</strong> Profunda
+              </p>
             </div>
             <div class="flex items-center gap-2">
               <span

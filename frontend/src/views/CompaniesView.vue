@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   Building2,
@@ -14,8 +14,11 @@ import {
   UserCheck,
   Briefcase,
   CheckCircle2,
+  Upload,
+  Image as ImageIcon,
 } from 'lucide-vue-next';
 import { useCompanyStore, type Company } from '../stores/companies';
+import api from '../services/api';
 import { Card, CardContent } from '../components/ui/card';
 import Button from '../components/ui/Button.vue';
 import Input from '../components/ui/Input.vue';
@@ -34,6 +37,65 @@ const email = ref('');
 const phone = ref('');
 const address = ref('');
 
+// Gestión de logotipo corporativo (PNG/JPG para encabezados de PDF)
+const logoFile = ref<File | null>(null);
+const logoPreviewUrl = ref<string | null>(null);
+const currentLogoUrl = ref<string | null>(null);
+const hadInitialLogo = ref(false);
+const removeLogo = ref(false);
+const logoInputRef = ref<HTMLInputElement | null>(null);
+
+const clearSelectedLogo = (markRemovedIfCleared = false) => {
+  logoFile.value = null;
+  if (logoPreviewUrl.value) URL.revokeObjectURL(logoPreviewUrl.value);
+  logoPreviewUrl.value = null;
+  if (logoInputRef.value) logoInputRef.value.value = '';
+  if (markRemovedIfCleared && !currentLogoUrl.value && hadInitialLogo.value) {
+    removeLogo.value = true;
+  }
+};
+
+const removeExistingLogo = () => {
+  currentLogoUrl.value = null;
+  removeLogo.value = true;
+};
+
+const handleLogoChange = (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  if (!input.files || input.files.length === 0) return;
+  const file = input.files[0];
+  if (!['image/png', 'image/jpeg'].includes(file.type)) {
+    formError.value = 'El logotipo debe ser una imagen PNG o JPG.';
+    input.value = '';
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    formError.value = 'El logotipo supera el tamaño máximo de 5 MB.';
+    input.value = '';
+    return;
+  }
+  if (logoPreviewUrl.value) URL.revokeObjectURL(logoPreviewUrl.value);
+  logoFile.value = file;
+  logoPreviewUrl.value = URL.createObjectURL(file);
+  removeLogo.value = false;
+  formError.value = '';
+};
+
+const getLogoUrl = (url: string | null | undefined) => {
+  if (!url) return '';
+  if (url.startsWith('http')) return url;
+  const normalized = url.startsWith('/') ? url : `/${url}`;
+  const apiBase = api.defaults.baseURL || '';
+  if (apiBase.startsWith('http')) {
+    return `${apiBase.replace(/\/api\/?$/, '')}${normalized}`;
+  }
+  return normalized;
+};
+
+onBeforeUnmount(() => {
+  if (logoPreviewUrl.value) URL.revokeObjectURL(logoPreviewUrl.value);
+});
+
 const formError = ref('');
 const isSubmitting = ref(false);
 const successMessage = ref('');
@@ -50,6 +112,10 @@ const openCreateModal = () => {
   email.value = '';
   phone.value = '';
   address.value = '';
+  clearSelectedLogo();
+  currentLogoUrl.value = null;
+  hadInitialLogo.value = false;
+  removeLogo.value = false;
   formError.value = '';
   showModal.value = true;
 };
@@ -62,6 +128,10 @@ const openEditModal = (company: Company) => {
   email.value = company.email || '';
   phone.value = company.phone || '';
   address.value = company.address || '';
+  clearSelectedLogo();
+  currentLogoUrl.value = company.logoUrl || null;
+  hadInitialLogo.value = Boolean(company.logoUrl);
+  removeLogo.value = false;
   formError.value = '';
   showModal.value = true;
 };
@@ -69,6 +139,9 @@ const openEditModal = (company: Company) => {
 const closeModal = () => {
   showModal.value = false;
   editingCompanyId.value = null;
+  clearSelectedLogo();
+  currentLogoUrl.value = null;
+  removeLogo.value = false;
 };
 
 const handleSaveCompany = async () => {
@@ -93,21 +166,25 @@ const handleSaveCompany = async () => {
   formError.value = '';
 
   try {
-    const payload = {
-      name: trimmedLegalName,
-      legalName: trimmedLegalName,
-      representativeName: trimmedRepName || undefined,
-      representativeTitle: trimmedRepTitle || undefined,
-      email: trimmedEmail || undefined,
-      address: trimmedAddress || undefined,
-      phone: trimmedPhone || undefined,
-    };
+    const formData = new FormData();
+    formData.append('name', trimmedLegalName);
+    formData.append('legalName', trimmedLegalName);
+    if (trimmedRepName || editingCompanyId.value) formData.append('representativeName', trimmedRepName);
+    if (trimmedRepTitle || editingCompanyId.value) formData.append('representativeTitle', trimmedRepTitle);
+    if (trimmedEmail || editingCompanyId.value) formData.append('email', trimmedEmail);
+    if (trimmedAddress || editingCompanyId.value) formData.append('address', trimmedAddress);
+    if (trimmedPhone || editingCompanyId.value) formData.append('phone', trimmedPhone);
+    if (logoFile.value) {
+      formData.append('logoFile', logoFile.value);
+    } else if (removeLogo.value) {
+      formData.append('removeLogoFile', 'true');
+    }
 
     if (editingCompanyId.value) {
-      await companyStore.updateCompany(editingCompanyId.value, payload);
+      await companyStore.updateCompany(editingCompanyId.value, formData);
       successMessage.value = 'Información de la empresa actualizada exitosamente.';
     } else {
-      await companyStore.createCompany(payload);
+      await companyStore.createCompany(formData);
       successMessage.value = 'Empresa registrada exitosamente. Se ha despachado el enlace de activación por correo.';
     }
     closeModal();
@@ -215,7 +292,16 @@ const handleDelete = async (id: string, companyName: string) => {
               <tr v-for="company in companyStore.companies" :key="company.id" class="hover:bg-muted/60 transition-colors">
                 <td class="px-4 py-3.5">
                   <div class="flex items-center gap-3">
-                    <div class="w-9 h-9 rounded-xl bg-mint-100 dark:bg-mint-950 text-mint-600 flex items-center justify-center font-bold text-sm shrink-0">
+                    <div
+                      v-if="company.logoUrl"
+                      class="w-11 h-9 rounded-xl bg-white border border-border flex items-center justify-center p-1 shrink-0 overflow-hidden"
+                    >
+                      <img :src="getLogoUrl(company.logoUrl)" :alt="company.name" class="max-h-full max-w-full object-contain" />
+                    </div>
+                    <div
+                      v-else
+                      class="w-9 h-9 rounded-xl bg-mint-100 dark:bg-mint-950 text-mint-600 flex items-center justify-center font-bold text-sm shrink-0"
+                    >
                       {{ (company.legalName || company.name).charAt(0).toUpperCase() }}
                     </div>
                     <div class="min-w-0">
@@ -372,6 +458,45 @@ const handleDelete = async (id: string, companyName: string) => {
               placeholder="Ej. Av. de las Industrias 400, Parque Industrial, Monterrey, N.L."
               :disabled="isSubmitting"
             />
+          </div>
+
+          <!-- 7. Logotipo Corporativo (para Reportes PDF) -->
+          <div class="space-y-1.5">
+            <label class="block text-xs font-bold text-muted-foreground uppercase flex items-center gap-1.5">
+              <ImageIcon class="w-3.5 h-3.5 text-mint-500" /> Logotipo Corporativo (PNG/JPG — Encabezado PDF)
+            </label>
+            <div
+              class="border-2 border-dashed border-border hover:border-mint-500/50 rounded-2xl p-4 text-center cursor-pointer transition-colors bg-muted/40 flex flex-col items-center justify-center gap-2"
+              @click="logoInputRef?.click()"
+            >
+              <input
+                ref="logoInputRef"
+                type="file"
+                accept="image/png,image/jpeg"
+                class="hidden"
+                @change="handleLogoChange"
+              />
+              <template v-if="logoPreviewUrl || currentLogoUrl">
+                <img
+                  :src="logoPreviewUrl || getLogoUrl(currentLogoUrl)"
+                  alt="Vista previa del logotipo"
+                  class="max-h-16 object-contain bg-white rounded-xl p-1.5 border border-border"
+                />
+                <button
+                  type="button"
+                  class="text-rose-500 hover:underline text-xs font-bold cursor-pointer"
+                  @click.stop="logoPreviewUrl ? clearSelectedLogo(true) : removeExistingLogo()"
+                >
+                  Quitar logotipo
+                </button>
+              </template>
+              <template v-else>
+                <Upload class="w-5 h-5 text-mint-600" />
+                <span class="text-xs text-muted-foreground font-medium">
+                  Haz clic para subir el logotipo de la empresa (PNG o JPG, máx. 5 MB)
+                </span>
+              </template>
+            </div>
           </div>
 
           <!-- Leyenda Informativa de Activación por Correo -->

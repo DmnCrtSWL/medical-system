@@ -16,11 +16,13 @@ import {
   ShieldCheck,
   Ear,
   FileDown,
+  Camera,
 } from 'lucide-vue-next';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/card';
 import Button from '../components/ui/Button.vue';
 import api from '../services/api';
 import { useAudiometryStore } from '../stores/audiometries';
+import { compressImageToJpeg, resolveUploadUrl } from '../lib/imageUpload';
 
 interface ConsultationRecord {
   id: string;
@@ -72,6 +74,7 @@ interface PatientDetail {
   employeeNumber?: string | null;
   workArea?: string | null;
   jobTitle?: string | null;
+  photoUrl?: string | null;
   companyId: string;
   company?: {
     id: string;
@@ -92,6 +95,28 @@ const patient = ref<PatientDetail | null>(null);
 const isLoading = ref(true);
 const loadError = ref('');
 const downloadingId = ref<string | null>(null);
+const isUploadingPhoto = ref(false);
+const profilePhotoInputRef = ref<HTMLInputElement | null>(null);
+
+const handleProfilePhotoChange = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  if (!input.files || input.files.length === 0 || !patient.value) return;
+  isUploadingPhoto.value = true;
+  try {
+    const compressed = await compressImageToJpeg(input.files[0]);
+    const formData = new FormData();
+    formData.append('photoFile', compressed);
+    const res = await api.put(`/patients/${patient.value.id}`, formData);
+    if (res.data?.photoUrl) {
+      patient.value.photoUrl = res.data.photoUrl;
+    }
+  } catch {
+    alert('No se pudo actualizar la fotografía del trabajador.');
+  } finally {
+    isUploadingPhoto.value = false;
+    input.value = '';
+  }
+};
 
 const loadPatientData = async () => {
   isLoading.value = true;
@@ -185,8 +210,36 @@ const getBmiBadge = (bmi?: number) => {
       <CardContent class="p-6">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div class="flex items-center gap-5">
-            <div class="w-20 h-20 rounded-3xl bg-gradient-to-tr from-navy-900 to-mint-500 text-white font-extrabold text-2xl flex items-center justify-center shadow-lg border-2 border-gold-400/30">
-              {{ patient?.firstName.charAt(0) }}{{ patient?.lastName.charAt(0) }}
+            <div class="relative shrink-0">
+              <img
+                v-if="patient?.photoUrl"
+                :src="resolveUploadUrl(patient.photoUrl)"
+                :alt="`${patient.firstName} ${patient.lastName}`"
+                class="w-20 h-20 rounded-3xl object-cover shadow-lg border-2 border-gold-400/40 bg-muted"
+              />
+              <div
+                v-else
+                class="w-20 h-20 rounded-3xl bg-gradient-to-tr from-navy-900 to-mint-500 text-white font-extrabold text-2xl flex items-center justify-center shadow-lg border-2 border-gold-400/30"
+              >
+                {{ patient?.firstName.charAt(0) }}{{ patient?.lastName.charAt(0) }}
+              </div>
+              <input
+                ref="profilePhotoInputRef"
+                type="file"
+                accept="image/*"
+                capture="user"
+                class="hidden"
+                @change="handleProfilePhotoChange"
+              />
+              <button
+                type="button"
+                title="Tomar o actualizar fotografía"
+                :disabled="isUploadingPhoto"
+                class="absolute -bottom-1 -right-1 w-8 h-8 rounded-xl bg-navy-900 text-gold-400 hover:bg-navy-800 border-2 border-card flex items-center justify-center shadow-md cursor-pointer transition-transform active:scale-95"
+                @click="profilePhotoInputRef?.click()"
+              >
+                <Camera class="w-4 h-4" />
+              </button>
             </div>
             <div class="space-y-1">
               <div class="flex flex-wrap items-center gap-2">

@@ -101,6 +101,7 @@ export interface AudiometryStudy {
     dateOfBirth?: string | null;
     workArea?: string | null;
     jobTitle?: string | null;
+    photoUrl?: string | null;
     companyId: string;
   };
   company: {

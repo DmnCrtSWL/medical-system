@@ -8,8 +8,9 @@ const LICENSES_DIR = path.join(UPLOADS_ROOT, 'licenses');
 const SIGNATURES_DIR = path.join(UPLOADS_ROOT, 'signatures');
 const STAMPS_DIR = path.join(UPLOADS_ROOT, 'stamps');
 const LOGOS_DIR = path.join(UPLOADS_ROOT, 'logos');
+const PHOTOS_DIR = path.join(UPLOADS_ROOT, 'photos');
 
-[LICENSES_DIR, SIGNATURES_DIR, STAMPS_DIR, LOGOS_DIR].forEach((dir) => {
+[LICENSES_DIR, SIGNATURES_DIR, STAMPS_DIR, LOGOS_DIR, PHOTOS_DIR].forEach((dir) => {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -170,3 +171,27 @@ export const uploadLogo = multer({
     fileSize: 5 * 1024 * 1024,
   },
 }).single('logoFile');
+
+const patientPhotoStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    cb(null, PHOTOS_DIR);
+  },
+  filename: (_req, file, cb) => {
+    cb(null, sanitizeFilename(file.originalname, file.mimetype));
+  },
+});
+
+export const uploadPatientPhoto = multer({
+  storage: patientPhotoStorage,
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (SIGNATURE_MIMES.includes(file.mimetype) && SIGNATURE_EXTS.includes(ext)) {
+      cb(null, true);
+    } else {
+      cb(new Error('La fotografía del trabajador debe ser una imagen JPG o PNG (compatible con PDF).'));
+    }
+  },
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+  },
+}).single('photoFile');

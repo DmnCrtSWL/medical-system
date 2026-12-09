@@ -136,6 +136,7 @@ model Patient {
   employeeNumber   String?
   workArea         String?
   jobTitle         String?
+  photoUrl         String?
   companyId        String
   company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
   consultations    Consultation[]

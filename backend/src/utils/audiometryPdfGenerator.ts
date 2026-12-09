@@ -26,6 +26,7 @@ export interface AudiometryPdfData {
     dateOfBirth?: Date | null;
     workArea?: string | null;
     jobTitle?: string | null;
+    photoUrl?: string | null;
   };
   company: {
     name: string;
@@ -36,6 +37,7 @@ export interface AudiometryPdfData {
     specialty?: string | null;
     licenseId?: string | null;
     ssaRegistry?: string | null;
+    university?: string | null;
     signatureUrl?: string | null;
     stampUrl?: string | null;
     user: {
@@ -45,6 +47,8 @@ export interface AudiometryPdfData {
   device?: {
     brand: string;
     model: string;
+    serialNumber?: string | null;
+    calibrationCert?: string | null;
     calibrationDate: Date;
   } | null;
   clinicSettings?: {
@@ -374,15 +378,21 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
           : 'N/D';
     const ageLabel = computeAgeLabel(data.patient.dateOfBirth, data.studyDate);
 
-    doc.roundedRect(margin, y, contentW, 66, 6).fillAndStroke('#F8FAFC', '#CBD5E1');
+    const patientPhotoPath = resolveSafeUploadImage(data.patient.photoUrl, '/uploads/photos/', 'photos');
+    const cardH = 68;
+
+    doc.roundedRect(margin, y, contentW, cardH, 6).fillAndStroke('#F8FAFC', '#CBD5E1');
     doc
       .font('Helvetica-Bold')
       .fontSize(7.5)
       .fillColor('#0B1F44')
       .text('FICHA DE IDENTIFICACIÓN', margin + 10, y + 6);
 
+    const textAreaW = patientPhotoPath ? contentW - 72 : contentW - 20;
     const col1X = margin + 10;
-    const col2X = margin + contentW * 0.54;
+    const col1W = Math.round(textAreaW * 0.54);
+    const col2X = col1X + col1W + 8;
+    const col2W = Math.max(100, textAreaW - col1W - 8);
 
     const writeField = (label: string, value: string, fx: number, fy: number, w: number) => {
       const prefix = `${label}: `;
@@ -400,18 +410,39 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
         });
     };
 
-    writeField('NOMBRE', fullName, col1X, y + 19, contentW * 0.5);
-    writeField('EDAD / SEXO', `${ageLabel}  |  ${genderLabel}`, col2X, y + 19, contentW * 0.44);
-    writeField('EMPRESA', data.company.name.toUpperCase(), col1X, y + 32, contentW * 0.5);
-    writeField('NO. EMPLEADO', data.patient.employeeNumber || '—', col2X, y + 32, contentW * 0.44);
-    writeField('ÁREA DE TRABAJO', data.patient.workArea || '—', col1X, y + 45, contentW * 0.5);
-    writeField('PUESTO', data.patient.jobTitle || '—', col2X, y + 45, contentW * 0.44);
+    writeField('NOMBRE', fullName, col1X, y + 19, col1W);
+    writeField('EDAD / SEXO', `${ageLabel}  |  ${genderLabel}`, col2X, y + 19, col2W);
+    writeField('EMPRESA', data.company.name.toUpperCase(), col1X, y + 32, col1W);
+    writeField('NO. EMPLEADO', data.patient.employeeNumber || '—', col2X, y + 32, col2W);
+    writeField('ÁREA DE TRABAJO', data.patient.workArea || '—', col1X, y + 45, col1W);
+    writeField('PUESTO', data.patient.jobTitle || '—', col2X, y + 45, col2W);
 
-    y += 74;
+    if (patientPhotoPath) {
+      const photoBoxW = 50;
+      const photoBoxH = 56;
+      const photoBoxX = margin + contentW - photoBoxW - 8;
+      const photoBoxY = y + 6;
+      doc.roundedRect(photoBoxX, photoBoxY, photoBoxW, photoBoxH, 5).fillAndStroke('#FFFFFF', '#CBD5E1');
+      try {
+        doc.image(patientPhotoPath, photoBoxX + 2, photoBoxY + 2, {
+          fit: [photoBoxW - 4, photoBoxH - 4],
+          align: 'center',
+          valign: 'center',
+        });
+      } catch {
+        // Ignorar foto incompatible
+      }
+    }
+
+    y += cardH + 8;
 
     // ─── ANTECEDENTES Y OTOSCOPÍA ──────────────────────────────────────────────
+    const deviceMeta = [
+      data.device?.serialNumber ? `Serie: ${data.device.serialNumber}` : null,
+      data.device?.calibrationCert ? `Cert.: ${data.device.calibrationCert}` : null,
+    ].filter(Boolean);
     const deviceLine = data.device
-      ? `Audiómetro ${data.device.brand} ${data.device.model} con calibración certificada: ${formatEsDate(data.device.calibrationDate)}.`
+      ? `Audiómetro ${data.device.brand} ${data.device.model}${deviceMeta.length ? ` (${deviceMeta.join(' · ')})` : ''} con calibración certificada: ${formatEsDate(data.device.calibrationDate)}.`
       : 'Audiómetro con calibración anual vigente.';
 
     doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0B1F44').text('ANTECEDENTES Y EXPLORACIÓN', margin, y);
@@ -541,9 +572,14 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
     doc.strokeColor('#94A3B8').lineWidth(0.7).moveTo(centerBlockX + 20, lineY).lineTo(centerBlockX + centerBlockW - 20, lineY).stroke();
 
     const docName = data.doctor?.user?.name?.toUpperCase() || 'MÉDICO CERTIFICADOR';
+    const specialtyLine = data.doctor?.specialty?.trim() || '';
     const credLine = [
       data.doctor?.licenseId ? `C.P. ${data.doctor.licenseId}` : null,
-      data.doctor?.ssaRegistry ? `SSA ${data.doctor.ssaRegistry}` : null,
+      data.doctor?.ssaRegistry
+        ? /^ssa/i.test(data.doctor.ssaRegistry.trim())
+          ? data.doctor.ssaRegistry.trim()
+          : `SSA ${data.doctor.ssaRegistry.trim()}`
+        : null,
     ]
       .filter(Boolean)
       .join('   ·   ');
@@ -553,12 +589,21 @@ export const generateAudiometryPdfBuffer = (data: AudiometryPdfData): Promise<Bu
       .fontSize(7.8)
       .fillColor('#0B1F44')
       .text(docName, centerBlockX, lineY + 4, { width: centerBlockW, align: 'center' });
+    let docLineY = lineY + 14;
+    if (specialtyLine) {
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(6.8)
+        .fillColor('#16697A')
+        .text(specialtyLine, centerBlockX, docLineY, { width: centerBlockW, align: 'center' });
+      docLineY += 9;
+    }
     if (credLine) {
       doc
         .font('Helvetica')
         .fontSize(7)
         .fillColor('#475569')
-        .text(credLine, centerBlockX, lineY + 14, { width: centerBlockW, align: 'center' });
+        .text(credLine, centerBlockX, docLineY, { width: centerBlockW, align: 'center' });
     }
 
     // ─── PIE DE PÁGINA INSTITUCIONAL Y NORMATIVA ───────────────────────────────

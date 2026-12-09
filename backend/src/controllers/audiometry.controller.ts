@@ -62,6 +62,7 @@ const studyInclude = {
       dateOfBirth: true,
       workArea: true,
       jobTitle: true,
+      photoUrl: true,
       companyId: true,
     },
   },
@@ -79,6 +80,7 @@ const studyInclude = {
       specialty: true,
       licenseId: true,
       ssaRegistry: true,
+      university: true,
       signatureUrl: true,
       stampUrl: true,
       user: {

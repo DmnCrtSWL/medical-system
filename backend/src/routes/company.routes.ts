@@ -17,9 +17,9 @@ router.use(authenticateToken);
 
 router.get('/', getCompanies);
 router.get('/:id', getCompanyById);
-router.post('/', uploadLogo, createCompany);
-router.put('/:id', uploadLogo, updateCompany);
-router.delete('/:id', deleteCompany);
+router.post('/', authorizeRole(['ADMIN', 'OPERATIVE']), uploadLogo, createCompany);
+router.put('/:id', authorizeRole(['ADMIN', 'OPERATIVE']), uploadLogo, updateCompany);
+router.delete('/:id', authorizeRole(['ADMIN', 'OPERATIVE']), deleteCompany);
 router.post(
   '/:companyId/patients/import',
   authorizeRole(['ADMIN', 'OPERATIVE']),
